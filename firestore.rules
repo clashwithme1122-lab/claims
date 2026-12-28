@@ -1,0 +1,120 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function profile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function activeUser() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && profile().disabled != true;
+    }
+    function isAdmin() {
+      return activeUser()
+        && profile().role == 'admin';
+    }
+    function isAssignedToProject(projectId) {
+      return activeUser()
+        && get(/databases/$(database)/documents/projects/$(projectId)).data.assignedUserIds is list
+        && get(/databases/$(database)/documents/projects/$(projectId)).data.assignedUserIds.hasAny([request.auth.uid]);
+    }
+
+    match /users/{uid} {
+      allow get: if activeUser() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      // All account creation and changes go through verified Admin SDK functions.
+      allow create, update, delete: if false;
+    }
+
+    match /projects/{projectId} {
+      allow get, list: if isAdmin()
+        || (activeUser()
+          && resource.data.assignedUserIds is list
+          && resource.data.assignedUserIds.hasAny([request.auth.uid]));
+      allow create, delete: if isAdmin();
+      // Team members can only increment the sequence fields while creating their own claim or variation.
+      allow update: if isAdmin()
+        || (isAssignedToProject(projectId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastClaimNumber', 'lastVariationNumber', 'updatedAt'])
+          && ((request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastClaimNumber'])
+              && request.resource.data.get('lastClaimNumber', 0) == resource.data.get('lastClaimNumber', 0) + 1)
+            || (request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastVariationNumber'])
+              && request.resource.data.get('lastVariationNumber', 0) == resource.data.get('lastVariationNumber', 0) + 1)));
+    }
+
+    match /claims/{claimId} {
+      allow get, list: if isAdmin()
+        || (activeUser()
+          && resource.data.assignedUserIds is list
+          && resource.data.assignedUserIds.hasAny([request.auth.uid])
+          && isAssignedToProject(resource.data.projectId));
+      allow create: if isAdmin()
+        || (activeUser()
+          && request.resource.data.status == 'draft'
+          && request.resource.data.createdByUid == request.auth.uid
+          && request.resource.data.projectId is string
+          && isAssignedToProject(request.resource.data.projectId)
+          && request.resource.data.assignedUserIds == get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.assignedUserIds);
+      allow update: if isAdmin()
+        || (activeUser()
+          && resource.data.createdByUid == request.auth.uid
+          && resource.data.status == 'draft'
+          && isAssignedToProject(resource.data.projectId)
+          && request.resource.data.status in ['draft', 'submitted']
+          && request.resource.data.projectId == resource.data.projectId
+          && request.resource.data.createdByUid == resource.data.createdByUid
+          && request.resource.data.assignedUserIds == resource.data.assignedUserIds
+          && (!('retentionOverrideAmount' in request.resource.data)
+            || request.resource.data.retentionOverrideAmount == null
+            || (request.resource.data.retentionOverrideAmount is number
+              && request.resource.data.retentionOverrideReason is string
+              && request.resource.data.retentionOverrideReason.size() > 0))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'contractProgress', 'variationProgress', 'unapprovedVariationIds',
+            'retentionRelease', 'retentionOverrideAmount', 'retentionOverrideReason',
+            'attachmentNames', 'lockedCalculation', 'lockedProjectSnapshot', 'lockedVariationsSnapshot',
+            'status', 'submittedAt', 'updatedAt'
+          ]));
+      allow delete: if isAdmin();
+    }
+
+    match /variations/{variationId} {
+      allow get, list: if isAdmin()
+        || (activeUser()
+          && resource.data.assignedUserIds is list
+          && resource.data.assignedUserIds.hasAny([request.auth.uid])
+          && isAssignedToProject(resource.data.projectId));
+      allow create: if isAdmin()
+        || (activeUser()
+          && request.resource.data.status == 'submitted'
+          && request.resource.data.createdByUid == request.auth.uid
+          && request.resource.data.projectId is string
+          && isAssignedToProject(request.resource.data.projectId)
+          && request.resource.data.assignedUserIds == get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.assignedUserIds);
+      allow update, delete: if isAdmin();
+    }
+
+    match /documents/{documentId} {
+      allow get, list: if isAdmin()
+        || (activeUser()
+          && resource.data.assignedUserIds is list
+          && resource.data.assignedUserIds.hasAny([request.auth.uid])
+          && isAssignedToProject(resource.data.projectId));
+      allow create: if isAdmin()
+        || (activeUser()
+          && request.resource.data.createdByUid == request.auth.uid
+          && request.resource.data.projectId is string
+          && isAssignedToProject(request.resource.data.projectId)
+          && request.resource.data.assignedUserIds == get(/databases/$(database)/documents/projects/$(request.resource.data.projectId)).data.assignedUserIds);
+      allow update, delete: if isAdmin();
+    }
+
+    // Other collections remain deny-by-default until their feature is built.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

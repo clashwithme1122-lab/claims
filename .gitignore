@@ -1,0 +1,14 @@
+node_modules/
+dist/
+tmp/
+functions/lib/
+functions/node_modules/
+.env
+.env.*
+!.env.example
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+vite*.log
+service-account*.json
+*.tsbuildinfo

@@ -1,0 +1,55 @@
+import { readFile } from "node:fs/promises";
+import { after, before, test } from "node:test";
+import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
+import { doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
+
+const projectId = "demo-preciseway-claims-rules";
+const rules = await readFile(new URL("../firestore.rules", import.meta.url), "utf8");
+let env;
+
+before(async () => {
+  env = await initializeTestEnvironment({ projectId, firestore: { rules } });
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "users/admin"), { role: "admin", disabled: false });
+    await setDoc(doc(db, "users/team-a"), { role: "user", disabled: false });
+    await setDoc(doc(db, "users/team-b"), { role: "user", disabled: false });
+    await setDoc(doc(db, "users/disabled-user"), { role: "user", disabled: true });
+    await setDoc(doc(db, "projects/project-a"), { name: "Team A", assignedUserIds: ["team-a"] });
+    await setDoc(doc(db, "projects/project-b"), { name: "Team B", assignedUserIds: ["team-b"] });
+    await setDoc(doc(db, "projects/project-disabled"), { name: "Disabled account", assignedUserIds: ["disabled-user"] });
+    await setDoc(doc(db, "claims/claim-disabled"), { projectId: "project-disabled", assignedUserIds: ["disabled-user"], createdByUid: "disabled-user", status: "draft" });
+    await setDoc(doc(db, "claims/claim-a-submitted"), { projectId: "project-a", assignedUserIds: ["team-a"], createdByUid: "team-a", status: "submitted", contractProgress: {}, assessment: { retentionWithheld: 100 } });
+    await setDoc(doc(db, "claims/claim-a-draft"), { projectId: "project-a", assignedUserIds: ["team-a"], createdByUid: "team-a", status: "draft", contractProgress: {} });
+    await setDoc(doc(db, "claims/claim-b"), { projectId: "project-b", assignedUserIds: ["team-b"], createdByUid: "team-b", status: "draft" });
+  });
+});
+
+after(async () => { await env?.cleanup(); });
+
+test("Firestore rules scope teams, freeze submitted and assessed claim data, protect roles, and block disabled accounts", async () => {
+  const teamA = env.authenticatedContext("team-a").firestore();
+  const teamB = env.authenticatedContext("team-b").firestore();
+  const disabled = env.authenticatedContext("disabled-user").firestore();
+
+  await assertSucceeds(getDoc(doc(teamA, "projects/project-a")));
+  await assertFails(getDoc(doc(teamA, "projects/project-b")));
+  await assertFails(updateDoc(doc(teamA, "projects/project-b"), { name: "Hijacked" }));
+  await assertFails(setDoc(doc(teamA, "claims/cross-team-claim"), { projectId: "project-b", assignedUserIds: ["team-b"], createdByUid: "team-a", status: "draft" }));
+  await assertSucceeds(getDoc(doc(teamA, "claims/claim-a-submitted")));
+  await assertFails(getDoc(doc(teamA, "claims/claim-b")));
+  await assertFails(getDoc(doc(teamB, "claims/claim-a-draft")));
+  await assertFails(updateDoc(doc(teamA, "claims/claim-b"), { status: "submitted" }));
+
+  await assertFails(updateDoc(doc(teamA, "claims/claim-a-submitted"), { contractProgress: { "line-1": 90 } }));
+  await assertFails(updateDoc(doc(teamA, "claims/claim-a-submitted"), { assessment: { retentionWithheld: 1 } }));
+  await assertFails(updateDoc(doc(teamA, "claims/claim-a-draft"), { assessment: { retentionWithheld: 1 } }));
+  await assertFails(updateDoc(doc(teamA, "users/team-a"), { role: "admin" }));
+  await assertFails(setDoc(doc(teamA, "users/another-user"), { role: "admin", disabled: false }));
+
+  await assertFails(getDoc(doc(disabled, "projects/project-disabled")));
+  await assertFails(getDoc(doc(disabled, "claims/claim-disabled")));
+  await assertFails(getDoc(doc(disabled, "users/disabled-user")));
+  await assertFails(setDoc(doc(disabled, "claims/disabled-claim"), { projectId: "project-disabled", assignedUserIds: ["disabled-user"], createdByUid: "disabled-user", status: "draft" }));
+
+});
