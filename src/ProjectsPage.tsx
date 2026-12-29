@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { addDoc, collection, doc, getDocs, serverTimestamp, updateDoc, where, query } from "firebase/firestore";
+import { addDoc, collection, doc, getDocs, query, serverTimestamp, updateDoc, where, writeBatch } from "firebase/firestore";
 import { BriefcaseBusiness, CircleHelp, FileText, MapPin, Plus, Search, ShieldCheck, X } from "lucide-react";
 import { db } from "./firebase";
 import type { AppRole } from "./auth/AuthContext";
@@ -56,12 +56,32 @@ export function ProjectsPage({ session, openCreate = 0, onCreateHandled }: { ses
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { if (openCreate && session.role === "admin") { setEditing("new"); onCreateHandled?.(); } }, [openCreate, session.role, onCreateHandled]);
   const filtered = useMemo(() => projects.filter((project) => `${project.name} ${project.code} ${project.clientName} ${project.contractNumber}`.toLowerCase().includes(search.toLowerCase())), [projects, search]);
+  const syncRelatedAssignments = async (projectId: string, assignedUserIds: string[]) => {
+    for (const collectionName of ["claims", "variations", "documents"] as const) {
+      const related = await getDocs(query(collection(db, collectionName), where("projectId", "==", projectId)));
+      const changed = related.docs.filter((item) => {
+        const current = item.data().assignedUserIds;
+        return !Array.isArray(current)
+          || current.length !== assignedUserIds.length
+          || current.some((uid) => !assignedUserIds.includes(uid));
+      });
+      for (let offset = 0; offset < changed.length; offset += 450) {
+        const batch = writeBatch(db);
+        changed.slice(offset, offset + 450).forEach((item) => batch.update(item.ref, { assignedUserIds }));
+        await batch.commit();
+      }
+    }
+  };
   const handleSave = async (values: Omit<ProjectRecord, "id">) => {
+    const assignedUserIds = [...new Set(values.assignedUserIds)];
     if (editing === "new") {
-      await addDoc(collection(db, "projects"), { ...values, active: true, lastClaimNumber: 0, lastVariationNumber: 0, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      await addDoc(collection(db, "projects"), { ...values, assignedUserIds, active: true, lastClaimNumber: 0, lastVariationNumber: 0, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
       setNotice(`${values.name} was added. You can start its first progress claim now.`);
     } else if (editing) {
-      await updateDoc(doc(db, "projects", editing.id), { ...values, updatedAt: serverTimestamp() });
+      const previous = editing.assignedUserIds || [];
+      const assignmentsChanged = previous.length !== assignedUserIds.length || previous.some((uid) => !assignedUserIds.includes(uid));
+      if (assignmentsChanged) await syncRelatedAssignments(editing.id, assignedUserIds);
+      await updateDoc(doc(db, "projects", editing.id), { ...values, assignedUserIds, updatedAt: serverTimestamp() });
       setNotice(`${values.name} was updated.`);
     }
     setEditing(null); await refresh();

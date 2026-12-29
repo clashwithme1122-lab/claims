@@ -41,6 +41,10 @@ test("Firestore rules scope teams, freeze submitted and assessed claim data, pro
   await assertSucceeds(getDocs(query(collection(teamA, "projects"), where("assignedUserIds", "array-contains", "team-a"))));
   await assertFails(getDocs(collection(teamA, "projects")));
   await assertFails(getDoc(doc(teamA, "projects/project-b")));
+  await assertSucceeds(getDocs(collection(admin, "projects")));
+  await assertSucceeds(getDocs(query(collection(admin, "claims"), where("projectId", "==", "project-a"))));
+  await assertSucceeds(getDocs(query(collection(teamA, "claims"), where("assignedUserIds", "array-contains", "team-a"))));
+  await assertFails(getDocs(query(collection(disabled, "claims"), where("assignedUserIds", "array-contains", "disabled-user"))));
   await assertFails(updateDoc(doc(teamA, "projects/project-b"), { name: "Hijacked" }));
   await assertFails(setDoc(doc(teamA, "claims/cross-team-claim"), { projectId: "project-b", assignedUserIds: ["team-b"], createdByUid: "team-a", status: "draft" }));
   await assertSucceeds(getDoc(doc(teamA, "claims/claim-a-submitted")));

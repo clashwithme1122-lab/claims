@@ -58,7 +58,6 @@ service cloud.firestore {
     match /projects/{projectId} {
       allow get, list: if isAdmin()
         || (activeUser()
-          && resource.data.assignedUserIds is list
           && request.auth.uid in resource.data.assignedUserIds);
       allow create, delete: if isAdmin();
       // Team members can only increment the sequence fields while creating their own claim or variation.
@@ -72,11 +71,13 @@ service cloud.firestore {
     }
 
     match /claims/{claimId} {
-      allow get, list: if isAdmin()
+      allow get: if isAdmin()
         || (activeUser()
-          && resource.data.assignedUserIds is list
           && request.auth.uid in resource.data.assignedUserIds
           && isAssignedToProject(resource.data.projectId));
+      allow list: if isAdmin()
+        || (activeUser()
+          && request.auth.uid in resource.data.assignedUserIds);
       allow create: if isAdmin()
         || (activeUser()
           && request.resource.data.status == 'draft'
@@ -108,11 +109,13 @@ service cloud.firestore {
     }
 
     match /variations/{variationId} {
-      allow get, list: if isAdmin()
+      allow get: if isAdmin()
         || (activeUser()
-          && resource.data.assignedUserIds is list
           && request.auth.uid in resource.data.assignedUserIds
           && isAssignedToProject(resource.data.projectId));
+      allow list: if isAdmin()
+        || (activeUser()
+          && request.auth.uid in resource.data.assignedUserIds);
       allow create: if isAdmin()
         || (activeUser()
           && request.resource.data.status == 'submitted'
@@ -124,11 +127,13 @@ service cloud.firestore {
     }
 
     match /documents/{documentId} {
-      allow get, list: if isAdmin()
+      allow get: if isAdmin()
         || (activeUser()
-          && resource.data.assignedUserIds is list
           && request.auth.uid in resource.data.assignedUserIds
           && isAssignedToProject(resource.data.projectId));
+      allow list: if isAdmin()
+        || (activeUser()
+          && request.auth.uid in resource.data.assignedUserIds);
       allow create: if isAdmin()
         || (activeUser()
           && request.resource.data.createdByUid == request.auth.uid
