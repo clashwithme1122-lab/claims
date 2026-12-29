@@ -5,14 +5,16 @@ Precise Way Progress Claims is a private workspace for managing construction pro
 ## Platform and file handling
 
 - Firebase Authentication provides email and password sign-in.
-- Cloud Firestore stores workspace accounts, projects, variations and claims.
+- Cloud Firestore stores workspace account profiles, projects, variations and claims.
 - The app does not use Firebase Storage, Cloudinary or file uploads.
 - Users type attachment names into a claim. The names appear on the generated payment claim PDF; no attachment file is sent anywhere.
 - PDFs are rendered in the browser. Use **Print / Save PDF** and choose a local destination in the browser print dialog.
 
 ## Sign-in and account access
 
-There is no public sign-up page. An administrator provisions people and assigns their workspace role. Firebase user profiles live at `users/{uid}` and include `role` (`admin` or `user`) and an optional `disabled` flag. The account management functions use the Firebase Admin SDK; browser clients cannot write user profiles or change roles.
+There is no sign-up page in the app. An administrator can add an account from **People & access**, set its initial password and assign its workspace role. Account creation uses Firebase Authentication's email/password client SDK on a separate Auth instance, so the current administrator remains signed in. The password is sent to Firebase Authentication and is never written to Firestore. The matching profile at `users/{uid}` is created or updated through Firestore rules that permit active administrators only. Existing users can receive a Firebase password-reset email from the account menu.
+
+Spark plan limitation: Firebase has no server-side Admin Auth API on Spark. Because the website must create accounts from the browser, a technically capable person could call Firebase Authentication's public email/password sign-up API directly and create an orphan Auth account. Firestore rules still deny that account a workspace profile and all app data, so it cannot enter the app. The website itself has no public sign-up flow. Fully preventing even orphan Auth sign-ups requires a server-side control such as Cloud Functions on Blaze; this app no longer depends on or deploys Functions.
 
 The Firebase Authentication **Email/Password** provider must be enabled. Password reset uses Firebase Authentication's email reset flow. The sign-in page only offers email and password.
 
@@ -95,14 +97,14 @@ Each is formatted for A4 landscape, uses blue section/table headers, repeats tab
 
 | Collection | Stored information |
 | --- | --- |
-| `users` | Account display name, email, role and disabled state. Browser writes are denied. |
+| `users` | Account display name, email, role and disabled state. Only active administrators can create or update profiles; profile deletion is denied. |
 | `projects` | Project and contact details, contract settings, opening balances, work lines, team access and numbering counters. |
 | `variations` | Quote line items, amount, status, approval details and opening cumulative percentage. |
 | `claims` | Claim progress, prior balances, retention, calculation snapshot, attachments by name, assessment and payment records. |
 
 Generated PDFs are not stored in a collection. The `documents` collection is not used by the current Documents screen.
 
-`firestore.rules` checks that a normal user is active and currently assigned to the project's team for project, claim and variation access. User profile writes are denied. Team members can edit only their own draft claims, and cannot write assessment fields or change a submitted claim. Administrators can manage workspace data. Disabled users have no client access.
+`firestore.rules` checks that a normal user is active and currently assigned to the project's team for project, claim and variation access. Only active administrators can create or update user profiles. Team members can edit only their own draft claims, and cannot write assessment fields or change a submitted claim. Administrators can manage workspace data and account profiles. Disabled users have no client access. Admin profile deletion and self-demotion are denied by the rules.
 
 ## Local development
 
@@ -113,7 +115,6 @@ Requirements: Node.js 20 or later, npm, Firebase CLI and JDK 21 or later for the
 
    ```powershell
    npm ci
-   npm --prefix functions ci
    ```
 
 3. Run the calculation and variation model tests:
@@ -138,7 +139,7 @@ Requirements: Node.js 20 or later, npm, Firebase CLI and JDK 21 or later for the
 
 ## Firebase deployment
 
-Use the Firebase project that owns the app. The steps below deploy the functions, Firestore rules and web app; they do not configure Firebase Storage.
+Use the Firebase project that owns the app. The steps below deploy Firestore rules and, if needed, Firebase Hosting; they do not configure Firebase Storage or Cloud Functions.
 
 1. Make sure the Firebase project has Cloud Firestore created and Email/Password enabled in Authentication.
 2. Put the web app configuration in `.env.local` using `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_MESSAGING_SENDER_ID` and `VITE_FIREBASE_APP_ID`. `VITE_FIREBASE_MEASUREMENT_ID` is optional.
@@ -146,11 +147,9 @@ Use the Firebase project that owns the app. The steps below deploy the functions
 
    ```powershell
    npm ci
-   npm --prefix functions ci
    npm run test:claims
    npm run test:rules
    npm run build
-   npm --prefix functions run build
    ```
 
 4. Install Firebase CLI if it is not already installed, then sign in and select the correct project:
@@ -163,19 +162,17 @@ Use the Firebase project that owns the app. The steps below deploy the functions
 
    Select the Firebase project and save the alias as `default`. Confirm it with `firebase use`.
 
-5. Deploy all three parts:
+5. Deploy the Firestore rules. If Firebase Hosting is also used, include `hosting`:
 
    ```powershell
-   firebase deploy --only functions,firestore:rules,hosting
+   firebase deploy --only firestore:rules,hosting
    ```
 
 6. Open the Hosting URL printed by Firebase CLI. Confirm email/password sign-in, project access and claim/variation operations. In the Firebase console, verify the deployed rules are the contents of this repository's `firestore.rules`.
 
-The Cloud Functions are in `functions/src/index.ts` and deploy to the configured project. They handle account administration and block public sign-up. They do not upload or generate documents.
-
 ## Deploy the live Vercel site
 
-The website is hosted by Vercel and uses Firebase for Authentication, Firestore and account-management functions. The GitHub `main` branch is the production source.
+The website is hosted by Vercel and uses Firebase Authentication and Firestore. The GitHub `main` branch is the production source.
 
 1. In the Vercel project settings, set **Root Directory** to the repository root, **Framework Preset** to Vite, **Build Command** to `npm run build`, and **Output Directory** to `dist`.
 2. Add these environment variables under Vercel → Project → Settings → Environment Variables. Add them to Production (and Preview if you use preview deployments):
@@ -191,20 +188,18 @@ The website is hosted by Vercel and uses Firebase for Authentication, Firestore 
 
    Get the API key from Firebase Console → Project settings → General → Your apps → Web app config. These are public Firebase web-app settings, not service-account credentials. Never put a Firebase Admin SDK key in a `VITE_` variable.
 3. In Firebase Console → Authentication → Settings → Authorized domains, add the deployed Vercel domain, such as `claims-livid-tau.vercel.app`.
-4. Deploy the backend from this project folder after signing in and selecting the Firebase project:
+4. Deploy the Firestore rules from this project folder after signing in and selecting the Firebase project:
 
    ```powershell
    firebase login
    firebase use --add
    npm ci
-   npm --prefix functions ci
    npm run test:claims
    npm run build
-   npm --prefix functions run build
-   firebase deploy --only functions,firestore:rules
+   firebase deploy --only firestore:rules
    ```
 
-   Choose project `claims-4f9b1` for the `default` alias. Run `npm run test:rules` first if JDK 21 or newer is installed. If the site still uses Firebase Hosting instead of Vercel, use `firebase deploy --only functions,firestore:rules,hosting` instead.
+   Choose project `claims-4f9b1` for the `default` alias. Run `npm run test:rules` first if JDK 21 or newer is installed. If the site still uses Firebase Hosting instead of Vercel, use `firebase deploy --only firestore:rules,hosting` instead.
 5. Push the finished site code to GitHub `main` to trigger Vercel's production build. If Git is already connected, Vercel deploys automatically. Otherwise, open Vercel → Deployments → Redeploy on the latest `main` commit. Check that the deployment state is **Ready**, then open its production URL and test sign-in, a project dashboard, and a generated PDF.
 
 6. In Firebase Console → Authentication → Settings, verify the deployed website domain remains authorized. Email/Password must be enabled under Authentication → Sign-in method.
@@ -222,4 +217,3 @@ The website is hosted by Vercel and uses Firebase for Authentication, Firestore 
 - `tests/claim-model.test.mjs` — calculation tests.
 - `tests/firestore-rules.test.mjs` — emulator security tests.
 - `firestore.rules` — client-side Firestore access policy.
-- `functions/src/index.ts` — account-management functions.

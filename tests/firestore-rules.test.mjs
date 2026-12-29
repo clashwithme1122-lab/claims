@@ -11,10 +11,14 @@ before(async () => {
   env = await initializeTestEnvironment({ projectId, firestore: { rules } });
   await env.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
-    await setDoc(doc(db, "users/admin"), { role: "admin", disabled: false });
-    await setDoc(doc(db, "users/team-a"), { role: "user", disabled: false });
-    await setDoc(doc(db, "users/team-b"), { role: "user", disabled: false });
-    await setDoc(doc(db, "users/disabled-user"), { role: "user", disabled: true });
+    const userProfile = (uid, role, disabled = false) => ({
+      email: `${uid}@example.com`, displayName: uid, role, disabled,
+      createdAt: new Date(), updatedAt: new Date(), createdBy: "admin",
+    });
+    await setDoc(doc(db, "users/admin"), userProfile("admin", "admin"));
+    await setDoc(doc(db, "users/team-a"), userProfile("team-a", "user"));
+    await setDoc(doc(db, "users/team-b"), userProfile("team-b", "user"));
+    await setDoc(doc(db, "users/disabled-user"), userProfile("disabled-user", "user", true));
     await setDoc(doc(db, "projects/project-a"), { name: "Team A", assignedUserIds: ["team-a"] });
     await setDoc(doc(db, "projects/project-b"), { name: "Team B", assignedUserIds: ["team-b"] });
     await setDoc(doc(db, "projects/project-disabled"), { name: "Disabled account", assignedUserIds: ["disabled-user"] });
@@ -31,6 +35,7 @@ test("Firestore rules scope teams, freeze submitted and assessed claim data, pro
   const teamA = env.authenticatedContext("team-a").firestore();
   const teamB = env.authenticatedContext("team-b").firestore();
   const disabled = env.authenticatedContext("disabled-user").firestore();
+  const admin = env.authenticatedContext("admin").firestore();
 
   await assertSucceeds(getDoc(doc(teamA, "projects/project-a")));
   await assertFails(getDoc(doc(teamA, "projects/project-b")));
@@ -48,6 +53,12 @@ test("Firestore rules scope teams, freeze submitted and assessed claim data, pro
   await assertSucceeds(updateDoc(doc(teamA, "claims/claim-a-draft"), { attachmentNamesByGroup: { contract: ["scope.pdf"], claim: ["photos.pdf"], variation: [] } }));
   await assertFails(updateDoc(doc(teamA, "users/team-a"), { role: "admin" }));
   await assertFails(setDoc(doc(teamA, "users/another-user"), { role: "admin", disabled: false }));
+  await assertSucceeds(setDoc(doc(admin, "users/new-user"), {
+    email: "new-user@example.com", displayName: "New User", role: "user", disabled: false,
+    createdAt: new Date(), updatedAt: new Date(), createdBy: "admin",
+  }));
+  await assertSucceeds(updateDoc(doc(admin, "users/team-a"), { disabled: true, updatedAt: new Date() }));
+  await assertFails(updateDoc(doc(admin, "users/admin"), { role: "user", disabled: false, updatedAt: new Date() }));
 
   await assertFails(getDoc(doc(disabled, "projects/project-disabled")));
   await assertFails(getDoc(doc(disabled, "claims/claim-disabled")));

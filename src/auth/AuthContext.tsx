@@ -20,7 +20,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        // The Admin SDK controlled Firestore profile is the source of truth for roles.
+        // Firestore rules reserve profile writes for an active workspace admin.
         // This avoids relying on a separately provisioned custom token claim.
         const profile = await getDoc(doc(db, "users", user.uid));
         if (!profile.exists()) {

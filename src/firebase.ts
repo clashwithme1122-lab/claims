@@ -1,7 +1,6 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
-import { getFunctions } from "firebase/functions";
 
 const required = [
   "VITE_FIREBASE_API_KEY",
@@ -28,4 +27,12 @@ const firebaseConfig = {
 export const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
-export const functions = getFunctions(app, "australia-southeast1");
+
+// Account creation signs into the new account. Keep it on a secondary Auth
+// instance so the administrator stays signed in to the primary app.
+const accountProvisioningAppName = "claims-account-provisioning";
+export function getAccountProvisioningAuth() {
+  const existingApp = getApps().find((candidate) => candidate.name === accountProvisioningAppName);
+  const provisioningApp = existingApp || initializeApp(firebaseConfig, accountProvisioningAppName);
+  return getAuth(provisioningApp);
+}

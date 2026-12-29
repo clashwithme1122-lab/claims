@@ -6,15 +6,15 @@ import {
   ShieldCheck, SlidersHorizontal, UserRound, UserRoundPlus, Users, X,
 } from "lucide-react";
 import {
+  createUserWithEmailAndPassword,
   signOut,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
 } from "firebase/auth";
 import {
-  collection, getDocs, orderBy, query, where, type Timestamp,
+  collection, doc, getDocs, orderBy, query, serverTimestamp, setDoc, updateDoc, where, type Timestamp,
 } from "firebase/firestore";
-import { httpsCallable } from "firebase/functions";
-import { auth, db, functions } from "./firebase";
+import { auth, db, getAccountProvisioningAuth } from "./firebase";
 import { useAuth, type AppRole } from "./auth/AuthContext";
 import { ClaimsPage } from "./ClaimsPages";
 import { VariationsPage } from "./VariationsPage";
@@ -53,8 +53,8 @@ function friendlyError(error: unknown) {
     "auth/network-request-failed": "Firebase couldn’t be reached. Check your connection.",
     "auth/user-disabled": "This account has been disabled. Contact your administrator.",
     "auth/email-already-in-use": "An account with that email already exists.",
-    "functions/permission-denied": "You don’t have permission to do that.",
-    "functions/unavailable": "The user service isn’t available yet. Deploy the Cloud Functions first.",
+    "auth/weak-password": "Use a password with at least 8 characters.",
+    "auth/operation-not-allowed": "Enable Email/Password under Firebase Authentication sign-in providers.",
   };
   if (messages[code]) return messages[code];
   const message = error instanceof Error ? error.message : "Something went wrong. Please try again.";
@@ -238,65 +238,80 @@ function PeoplePage({ session }: { session: { user: { uid: string; email: string
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
   const filtered = useMemo(() => users.filter((user) => `${user.displayName} ${user.email}`.toLowerCase().includes(queryText.toLowerCase())), [users, queryText]);
-  const handleCreate = async (values: { displayName: string; email: string; role: AppRole }) => {
-    const create = httpsCallable(functions, "createManagedUser");
-    const result = await create(values);
+  const handleCreate = async (values: { displayName: string; email: string; role: AppRole; password: string }) => {
+    const provisioningAuth = getAccountProvisioningAuth();
+    if (provisioningAuth.currentUser) await signOut(provisioningAuth);
+    const credential = await createUserWithEmailAndPassword(provisioningAuth, values.email, values.password);
     try {
-      await sendPasswordResetEmail(auth, values.email, { url: window.location.origin, handleCodeInApp: false });
-    } catch (mailError) {
-      setNotice(`Account created, but the setup email could not be sent: ${friendlyError(mailError)}`);
-      await refresh(); return;
+      await setDoc(doc(db, "users", credential.user.uid), {
+        email: values.email,
+        displayName: values.displayName,
+        role: values.role,
+        disabled: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        createdBy: session.user.uid,
+      });
+    } catch (profileError) {
+      throw new Error(`The Auth account was created, but its workspace profile could not be saved (UID ${credential.user.uid}). Check the published Firestore rules. ${friendlyError(profileError)}`);
+    } finally {
+      await signOut(provisioningAuth).catch(() => undefined);
     }
-    const payload = result.data as { email?: string };
-    setNotice(`Account created. A password setup link was sent to ${payload.email || values.email}.`);
+    setNotice(`Account created for ${values.email}. Give them the password securely; it is not stored in Firestore.`);
     await refresh();
   };
   const handleUpdate = async (user: ManagedUser, change: Partial<ManagedUser>) => {
-    const update = httpsCallable(functions, "updateManagedUser");
-    await update({ uid: user.uid, ...change });
-    setNotice(`${user.displayName}’s access was updated.`); setEditing(null); await refresh();
-    if (change.email && change.email !== user.email) {
-      try { await sendPasswordResetEmail(auth, change.email, { url: window.location.origin, handleCodeInApp: false }); setNotice(`Account updated. A password link was sent to ${change.email}.`); }
-      catch { setNotice("Account updated. Ask the user to use Forgot password to access their changed email."); }
-    }
+    const removingLastAdmin = user.role === "admin" && !user.disabled
+      && (change.disabled === true || change.role === "user")
+      && users.filter((item) => item.role === "admin" && !item.disabled).length <= 1;
+    if (removingLastAdmin) throw new Error("Keep at least one active administrator in the workspace.");
+    await updateDoc(doc(db, "users", user.uid), {
+      displayName: change.displayName ?? user.displayName,
+      role: change.role ?? user.role,
+      disabled: change.disabled ?? user.disabled,
+      updatedAt: serverTimestamp(),
+    });
+    setNotice(`${user.displayName}’s workspace access was updated.`); setEditing(null); await refresh();
     if (user.uid === session.user.uid) await auth.currentUser?.getIdToken(true);
-  };
-  const handleDelete = async (user: ManagedUser) => {
-    if (!window.confirm(`Delete ${user.displayName} (${user.email})? Their project and claim records will remain.`)) return;
-    try {
-      const remove = httpsCallable(functions, "deleteManagedUser");
-      await remove({ uid: user.uid });
-      setNotice(`${user.displayName} was deleted. Their claim records remain.`); await refresh();
-    } catch (deleteError) { setError(friendlyError(deleteError)); }
   };
   const sendReset = async (user: ManagedUser) => {
     try {
       await sendPasswordResetEmail(auth, user.email, { url: window.location.origin, handleCodeInApp: false });
-      setNotice(`Password setup link sent to ${user.email}.`);
+      setNotice(`Password reset link sent to ${user.email}.`);
     } catch (resetError) { setError(friendlyError(resetError)); }
   };
   const activeCount = users.filter((user) => !user.disabled).length;
   const adminCount = users.filter((user) => user.role === "admin" && !user.disabled).length;
   return <div className="content-wrap people-wrap"><div className="welcome-row people-heading"><div><div className="eyebrow">WORKSPACE SETTINGS <span className="eyebrow-dot" /> ADMINISTRATION</div><h1>People & access<span className="wave">.</span></h1><p className="lede">Invite your team and control who can see project information.</p></div><button className="primary-button create-button" onClick={() => setShowCreate(true)}><Plus size={17} /> Add team member</button></div>
-    <div className="people-stats"><div className="people-stat"><div className="people-stat-icon green-icon"><Users size={17} /></div><div><strong>{users.length.toString().padStart(2, "0")}</strong><span>Total accounts</span></div></div><div className="people-stat"><div className="people-stat-icon blue-icon"><Check size={17} /></div><div><strong>{activeCount.toString().padStart(2, "0")}</strong><span>Active accounts</span></div></div><div className="people-stat"><div className="people-stat-icon lilac-icon"><ShieldCheck size={17} /></div><div><strong>{adminCount.toString().padStart(2, "0")}</strong><span>Administrators</span></div></div><div className="people-invite-note"><LockKeyhole size={16} /><span>New users receive a secure link to set their own password.</span></div></div>
-    <section className="panel user-panel"><div className="users-toolbar"><div><div className="section-kicker">TEAM DIRECTORY</div><h2>Workspace accounts</h2></div><div className="user-tools"><div className="search-field"><Search size={15} /><input value={queryText} onChange={(event) => setQueryText(event.target.value)} placeholder="Search people" /></div><button className="filter-button"><SlidersHorizontal size={15} /> Filter</button></div></div>{notice && <div className="notice-banner"><Check size={15} />{notice}<button aria-label="Dismiss" onClick={() => setNotice("")}><X size={15} /></button></div>}{error && <div className="form-message error-message table-error">{error}</div>}
-      <div className="table-scroll"><table className="users-table"><thead><tr><th>NAME</th><th>ROLE</th><th>STATUS</th><th>ADDED</th><th className="actions-head">ACTIONS</th></tr></thead><tbody>{loading ? <tr><td colSpan={5} className="empty-cell"><div className="spinner spinner-small" /> Loading accounts…</td></tr> : filtered.length === 0 ? <tr><td colSpan={5} className="empty-cell">{users.length ? "No matching accounts." : "No user records yet. Run the admin bootstrap step in the setup guide."}</td></tr> : filtered.map((user) => <tr key={user.uid}><td><div className="user-cell"><div className={`avatar user-avatar ${user.role === "admin" ? "avatar-admin" : ""}`}>{initials(user.displayName)}</div><div><strong>{user.displayName || "Unnamed user"}{user.uid === session.user.uid && <span className="you-tag">YOU</span>}</strong><span>{user.email}</span></div></div></td><td><span className={`role-badge ${user.role === "admin" ? "role-admin" : "role-user"}`}>{user.role === "admin" ? <ShieldCheck size={13} /> : <UserRound size={13} />}{user.role === "admin" ? "Admin" : "User"}</span></td><td><span className={`account-state ${user.disabled ? "state-disabled" : "state-active"}`}><i />{user.disabled ? "Disabled" : "Active"}</span></td><td className="date-cell">{dateLabel(user.createdAt)}</td><td className="actions-cell"><button className="action-link" onClick={() => setEditing(user)}>Manage</button><div className="menu-wrap"><button className="icon-button row-menu" aria-label={`More actions for ${user.displayName}`} onClick={(event) => event.currentTarget.nextElementSibling?.classList.toggle("menu-open")}><MoreHorizontal size={18} /></button><div className="row-menu-items"><button onClick={() => void sendReset(user)}><Mail size={14} /> Send password link</button><button onClick={() => setEditing(user)}><UserRound size={14} /> Edit account</button><button className="danger-action" disabled={user.uid === session.user.uid} onClick={() => void handleDelete(user)}><X size={14} /> Delete account</button></div></div></td></tr>)}</tbody></table></div>
+    <div className="people-stats"><div className="people-stat"><div className="people-stat-icon green-icon"><Users size={17} /></div><div><strong>{users.length.toString().padStart(2, "0")}</strong><span>Total accounts</span></div></div><div className="people-stat"><div className="people-stat-icon blue-icon"><Check size={17} /></div><div><strong>{activeCount.toString().padStart(2, "0")}</strong><span>Active accounts</span></div></div><div className="people-stat"><div className="people-stat-icon lilac-icon"><ShieldCheck size={17} /></div><div><strong>{adminCount.toString().padStart(2, "0")}</strong><span>Administrators</span></div></div><div className="people-invite-note"><LockKeyhole size={16} /><span>Set an initial password when creating an account. Passwords are never saved in Firestore.</span></div></div>
+    <section className="panel user-panel"><div className="users-toolbar"><div><div className="section-kicker">TEAM DIRECTORY</div><h2>Workspace accounts</h2></div><div className="user-tools"><div className="search-field"><Search size={15} /><input value={queryText} onChange={(event) => setQueryText(event.target.value)} placeholder="Search people" /></div><button className="filter-button"><SlidersHorizontal size={15} /> Filter</button></div></div>{notice && <div className="notice-banner"><Check size={15} />{notice}<button aria-label="Dismiss" onClick={() => setNotice("")}><X size={14} /></button></div>}{error && <div className="form-message error-message table-error">{error}</div>}
+      <div className="table-scroll"><table className="users-table"><thead><tr><th>NAME</th><th>ROLE</th><th>STATUS</th><th>ADDED</th><th className="actions-head">ACTIONS</th></tr></thead><tbody>{loading ? <tr><td colSpan={5} className="empty-cell"><div className="spinner spinner-small" /> Loading accounts…</td></tr> : filtered.length === 0 ? <tr><td colSpan={5} className="empty-cell">{users.length ? "No matching accounts." : "No user records yet. Add the first account from this page."}</td></tr> : filtered.map((user) => <tr key={user.uid}><td><div className="user-cell"><div className={`avatar user-avatar ${user.role === "admin" ? "avatar-admin" : ""}`}>{initials(user.displayName)}</div><div><strong>{user.displayName || "Unnamed user"}{user.uid === session.user.uid && <span className="you-tag">YOU</span>}</strong><span>{user.email}</span></div></div></td><td><span className={`role-badge ${user.role === "admin" ? "role-admin" : "role-user"}`}>{user.role === "admin" ? <ShieldCheck size={13} /> : <UserRound size={13} />}{user.role === "admin" ? "Admin" : "User"}</span></td><td><span className={`account-state ${user.disabled ? "state-disabled" : "state-active"}`}><i />{user.disabled ? "Disabled" : "Active"}</span></td><td className="date-cell">{dateLabel(user.createdAt)}</td><td className="actions-cell"><button className="action-link" onClick={() => setEditing(user)}>Manage</button><div className="menu-wrap"><button className="icon-button row-menu" aria-label={`More actions for ${user.displayName}`} onClick={(event) => event.currentTarget.nextElementSibling?.classList.toggle("menu-open")}><MoreHorizontal size={18} /></button><div className="row-menu-items"><button onClick={() => void sendReset(user)}><Mail size={14} /> Send password reset</button><button onClick={() => setEditing(user)}><UserRound size={14} /> Edit account</button></div></div></td></tr>)}</tbody></table></div>
       <div className="table-footer"><span>Showing <strong>{filtered.length}</strong> of <strong>{users.length}</strong> accounts</span><span><i className="live-dot" /> Synced with Firebase</span></div>
-    </section><div className="people-footnote"><ShieldCheck size={15} /><span>Role changes and account deletion are checked by secure Firebase Cloud Functions. Your own admin account and the last active admin cannot be removed.</span></div>
-    {showCreate && <UserModal title="Add a team member" description="We’ll create their account and send a link so they can choose a password." onClose={() => setShowCreate(false)} onSave={async (values) => { await handleCreate(values); setShowCreate(false); }} />}
-    {editing && <UserModal title="Manage account" description={editing.email} initial={editing} isSelf={editing.uid === session.user.uid} onClose={() => setEditing(null)} onSave={async (values) => { await handleUpdate(editing, values); }} onDelete={async () => { await handleDelete(editing); setEditing(null); }} />}
+    </section><div className="people-footnote"><ShieldCheck size={15} /><span>Workspace roles and disabled access are protected by Firestore rules. Permanent Auth account deletion is managed in Firebase Console.</span></div>
+    {showCreate && <UserModal title="Add a team member" description="Create their Firebase account and choose an initial password." onClose={() => setShowCreate(false)} onSave={async (values) => { if (!values.password) throw new Error("Enter an initial password."); await handleCreate({ ...values, password: values.password }); setShowCreate(false); }} />}
+    {editing && <UserModal title="Manage account" description={editing.email} initial={editing} isSelf={editing.uid === session.user.uid} onClose={() => setEditing(null)} onSave={async (values) => { await handleUpdate(editing, values); }} />}
   </div>;
 }
 
-function UserModal({ title, description, initial, isSelf, onClose, onSave, onDelete }: { title: string; description: string; initial?: ManagedUser; isSelf?: boolean; onClose: () => void; onSave: (values: { displayName: string; email: string; role: AppRole; disabled?: boolean }) => Promise<void>; onDelete?: () => Promise<void> }) {
+function UserModal({ title, description, initial, isSelf, onClose, onSave }: { title: string; description: string; initial?: ManagedUser; isSelf?: boolean; onClose: () => void; onSave: (values: { displayName: string; email: string; role: AppRole; disabled?: boolean; password?: string }) => Promise<void> }) {
   const [displayName, setDisplayName] = useState(initial?.displayName || "");
   const [email, setEmail] = useState(initial?.email || "");
   const [role, setRole] = useState<AppRole>(initial?.role || "user");
   const [disabled, setDisabled] = useState(initial?.disabled || false);
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const submit = async (event: FormEvent) => { event.preventDefault(); setBusy(true); setError(""); try { await onSave({ displayName: displayName.trim(), email: email.trim(), role, disabled }); } catch (saveError) { setError(friendlyError(saveError)); } finally { setBusy(false); } };
-  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="modal-card"><div className="modal-header"><div><div className="section-kicker">USER MANAGEMENT</div><h2>{title}</h2><p>{description}</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div><form onSubmit={submit} className="modal-form"><label htmlFor="member-name">Full name</label><input id="member-name" required maxLength={100} value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Name" /><label htmlFor="member-email">Work email</label><input id="member-email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com.au" /><label htmlFor="member-role">Access role</label><select id="member-role" value={role} disabled={isSelf} onChange={(event) => setRole(event.target.value as AppRole)}><option value="user">User — assigned projects only</option><option value="admin">Admin — all projects and user management</option></select>{isSelf && <p className="field-hint">Your own administrator role can’t be changed here.</p>}{initial && <label className="toggle-row"><span><strong>Account enabled</strong><small>Disabled users can’t sign in or access records.</small></span><input type="checkbox" checked={!disabled} disabled={isSelf} onChange={(event) => setDisabled(!event.target.checked)} /><i /></label>}{error && <div className="form-message error-message">{error}</div>}<div className="modal-actions">{onDelete && <button type="button" className="delete-button" disabled={isSelf || busy} onClick={onDelete}>Delete account</button>}<div className="modal-actions-right"><button type="button" className="outline-button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={busy}>{busy ? "Saving…" : initial ? "Save changes" : "Create account"}</button></div></div></form></div></div>;
+  const submit = async (event: FormEvent) => {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      if (!initial && password !== confirmPassword) throw new Error("The passwords do not match.");
+      if (!initial && password.length < 8) throw new Error("Use a password with at least 8 characters.");
+      await onSave({ displayName: displayName.trim(), email: email.trim(), role, disabled, ...(initial ? {} : { password }) });
+    } catch (saveError) { setError(friendlyError(saveError)); }
+    finally { setBusy(false); }
+  };
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="modal-card"><div className="modal-header"><div><div className="section-kicker">USER MANAGEMENT</div><h2>{title}</h2><p>{description}</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div><form onSubmit={submit} className="modal-form"><label htmlFor="member-name">Full name</label><input id="member-name" required maxLength={100} value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Name" /><label htmlFor="member-email">Work email</label><input id="member-email" type="email" required disabled={Boolean(initial)} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@company.com.au" />{initial && <p className="field-hint">Change the email in Firebase Authentication. This form updates workspace access only.</p>}{!initial && <><label htmlFor="member-password">Initial password</label><input id="member-password" type="password" required minLength={8} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" /><label htmlFor="member-password-confirm">Confirm password</label><input id="member-password-confirm" type="password" required minLength={8} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Enter the same password again" /></>}<label htmlFor="member-role">Access role</label><select id="member-role" value={role} disabled={isSelf} onChange={(event) => setRole(event.target.value as AppRole)}><option value="user">User — assigned projects only</option><option value="admin">Admin — all projects and user management</option></select>{isSelf && <p className="field-hint">Your own administrator role can’t be changed here.</p>}{initial && <label className="toggle-row"><span><strong>Account enabled</strong><small>Disabled users lose access to Firestore records.</small></span><input type="checkbox" checked={!disabled} disabled={isSelf} onChange={(event) => setDisabled(!event.target.checked)} /><i /></label>}{error && <div className="form-message error-message">{error}</div>}<div className="modal-actions"><div className="modal-actions-right"><button type="button" className="outline-button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={busy}>{busy ? "Saving…" : initial ? "Save changes" : "Create account"}</button></div></div></form></div></div>;
 }
 
 function SettingsPage() {
