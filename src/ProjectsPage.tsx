@@ -11,7 +11,7 @@ type WorkspaceUser = { uid: string; displayName: string; email: string; role: Ap
 
 function friendly(error: unknown) {
   const code = typeof error === "object" && error && "code" in error ? String(error.code) : "";
-  if (code === "permission-denied") return "Firestore rules blocked this project request. Paste and publish the updated rules from firestore.rules in Firebase Console.";
+  if (code === "permission-denied") return "Firestore denied this project request. Confirm the signed-in account is active, its profile role is correct, and its UID is assigned to the project; then confirm the published rules match firestore.rules.";
   return error instanceof Error ? error.message : "Could not load projects.";
 }
 

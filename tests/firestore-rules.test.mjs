@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from "firebase/firestore";
 
 const projectId = "demo-preciseway-claims-rules";
 const rules = await readFile(new URL("../firestore.rules", import.meta.url), "utf8");
@@ -38,6 +38,8 @@ test("Firestore rules scope teams, freeze submitted and assessed claim data, pro
   const admin = env.authenticatedContext("admin").firestore();
 
   await assertSucceeds(getDoc(doc(teamA, "projects/project-a")));
+  await assertSucceeds(getDocs(query(collection(teamA, "projects"), where("assignedUserIds", "array-contains", "team-a"))));
+  await assertFails(getDocs(collection(teamA, "projects")));
   await assertFails(getDoc(doc(teamA, "projects/project-b")));
   await assertFails(updateDoc(doc(teamA, "projects/project-b"), { name: "Hijacked" }));
   await assertFails(setDoc(doc(teamA, "claims/cross-team-claim"), { projectId: "project-b", assignedUserIds: ["team-b"], createdByUid: "team-a", status: "draft" }));
