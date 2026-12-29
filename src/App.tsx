@@ -12,7 +12,7 @@ import {
   signInWithEmailAndPassword,
 } from "firebase/auth";
 import {
-  collection, doc, getDocs, orderBy, query, serverTimestamp, setDoc, updateDoc, where, type Timestamp,
+  collection, doc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, type Timestamp,
 } from "firebase/firestore";
 import { auth, db, getAccountProvisioningAuth } from "./firebase";
 import { useAuth, type AppRole } from "./auth/AuthContext";
@@ -67,6 +67,11 @@ function dateLabel(value?: Timestamp | string | null) {
   const date = typeof value === "string" ? new Date(value) : value.toDate();
   if (Number.isNaN(date.valueOf())) return "—";
   return new Intl.DateTimeFormat("en-AU", { day: "2-digit", month: "short", year: "numeric" }).format(date);
+}
+
+function dateMillis(value?: Timestamp | string | null) {
+  if (!value) return 0;
+  return typeof value === "string" ? Date.parse(value) || 0 : value.toMillis();
 }
 
 function initials(name: string) {
@@ -231,8 +236,11 @@ function PeoplePage({ session }: { session: { user: { uid: string; email: string
   const refresh = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const result = await getDocs(query(collection(db, "users"), orderBy("createdAt", "desc")));
-      setUsers(result.docs.map((snapshot) => { const data = snapshot.data(); return { uid: snapshot.id, ...data, disabled: data.disabled === true } as ManagedUser; }));
+      // Older admin profiles may predate createdAt, so sort client-side instead
+      // of using orderBy (which would omit those existing accounts entirely).
+      const result = await getDocs(collection(db, "users"));
+      const profiles = result.docs.map((snapshot) => { const data = snapshot.data(); return { uid: snapshot.id, ...data, disabled: data.disabled === true } as ManagedUser; });
+      setUsers(profiles.sort((left, right) => dateMillis(right.createdAt) - dateMillis(left.createdAt)));
     } catch (loadError) { setError(friendlyError(loadError)); }
     finally { setLoading(false); }
   }, []);
