@@ -17,7 +17,7 @@ const errorMessage = (error: unknown) => {
 const daysOutstanding = (date: string) => !date ? 0 : Math.max(0, Math.floor((new Date(`${today()}T00:00:00Z`).getTime() - new Date(`${date}T00:00:00Z`).getTime()) / 86400000));
 const newLine = (section: VariationLine["section"]): VariationLine => ({ id: crypto.randomUUID(), description: "", quantity: 1, unit: "ea", rate: 0, section });
 
-export function VariationsPage({ session }: { session: Session }) {
+export function VariationsPage({ session, openCreate = 0, onCreateHandled }: { session: Session; openCreate?: number; onCreateHandled?: () => void }) {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [variations, setVariations] = useState<VariationRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -39,6 +39,7 @@ export function VariationsPage({ session }: { session: Session }) {
     finally { setLoading(false); }
   }, [session.role, session.user.uid]);
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { if (openCreate) { setShowNew(true); onCreateHandled?.(); } }, [openCreate, onCreateHandled]);
   const filtered = useMemo(() => variations.filter((item) => `${item.description} ${item.projectName} ${item.projectCode} ${variationStatusLabels[item.status]}`.toLowerCase().includes(search.toLowerCase())), [variations, search]);
 
   const createVariation = async (project: ProjectRecord, description: string, lines: VariationLine[], submittedDate: string) => {

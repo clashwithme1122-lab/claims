@@ -9,13 +9,16 @@ Precise Way Progress Claims is a private workspace for managing construction pro
 - The app does not use Firebase Storage, Cloudinary or file uploads.
 - Users type attachment names into a claim. The names appear on the generated payment claim PDF; no attachment file is sent anywhere.
 - PDFs are rendered in the browser. Use **Print / Save PDF** and choose a local destination in the browser print dialog.
-- Microsoft sign-in is not connected yet.
 
 ## Sign-in and account access
 
 There is no public sign-up page. An administrator provisions people and assigns their workspace role. Firebase user profiles live at `users/{uid}` and include `role` (`admin` or `user`) and an optional `disabled` flag. The account management functions use the Firebase Admin SDK; browser clients cannot write user profiles or change roles.
 
-The Firebase Authentication **Email/Password** provider must be enabled. Password reset uses Firebase Authentication's email reset flow. Microsoft's provider can be enabled and wired to the login page later.
+The Firebase Authentication **Email/Password** provider must be enabled. Password reset uses Firebase Authentication's email reset flow. The sign-in page only offers email and password.
+
+## Overview dashboard
+
+The overview reads Firestore data for the signed-in user's assigned projects. It shows submitted claim totals, approved and paid values, outstanding amounts and retention held (all financial metrics are ex GST except retention, which is the net held amount). It also shows claim counts by status, recent claims, submitted variations outstanding for at least 21 days, and progress for each visible project. Administrators see all projects and an account-management link. Quick actions open the existing New Project, New Claim and New Variation forms.
 
 ## Projects
 
@@ -74,11 +77,19 @@ The workbook sample has contract value `$126,200`, previous work `$88,340`, prev
 
 ## Assessment and payment records
 
-An administrator can enter assessed cumulative progress percentages for contract lines and approved variations, assessment amounts and a reason for a difference per line. The next claim carries the assessed cumulative percentages. The claim record also stores the builder invoice number, payment date and amount paid. These are records on the claim, not a builder-issued payment schedule.
+An administrator can enter assessed cumulative progress percentages for contract lines and approved variations, assessment amounts and a reason for a difference per line or variation. The assessment also records retention withheld and released, the reason for a retention release, builder invoice number/date, vendor reference, agreement number, approver, payment date and amount paid. The next claim carries the assessed cumulative percentages. These are records on the claim, not a builder-issued payment schedule.
 
-## Payment claim PDF
+Attachment names are typed into three groups (Contract, Claim and Variation). Existing claims that have the earlier ungrouped attachment-name field continue to display those names under Claim. No file is uploaded or stored.
 
-The **Documents** page lists saved claims and generates the claimant's payment claim. The PDF includes claim and project details, claimant/respondent contact details, cumulative totals, contract work and variation breakdown, typed attachment names, and (for assessed claims) the assessment/payment record. It is not the builder's Payment Schedule and it is not an RCTI. The app does not generate either of those builder documents.
+## Claim PDFs
+
+The **Documents** page lists saved claims and has three browser-generated outputs:
+
+1. **Payment Claim**, available for every claim. It has four landscape pages: NSW Security of Payment Act statement and claimant/respondent/project information; A–J summary; original works and variation detail; and the typed attachment index grouped by Contract, Claim and Variation.
+2. **Assessment Record**, available after assessment. It shows approved, retention, net, GST and total amounts; subcontract, previous, claimed, assessed, variance and approved-this-claim columns; difference reasons; and payment metadata. It is branded for Precise Way and marked as an internal assessment record.
+3. **Invoice Record**, available after assessment. It shows typed builder invoice fields, revised contract, cumulative approved progress, retention, net payable, previous certified payments, current payment, GST and total. It is Precise Way branded and marked **Internal record - not issued by the builder** and **Not a tax invoice**. No builder logo is used.
+
+Each is formatted for A4 landscape, uses blue section/table headers, repeats table headers on print page breaks, and prints page numbers. In the browser dialog choose landscape, A4, and enable background graphics if the browser does not preserve the blue fills automatically. The app does not generate the builder's Payment Schedule or RCTI. PDFs are not saved in Firestore or Firebase Storage.
 
 ## Firestore collections and rules
 
@@ -162,6 +173,42 @@ Use the Firebase project that owns the app. The steps below deploy the functions
 
 The Cloud Functions are in `functions/src/index.ts` and deploy to the configured project. They handle account administration and block public sign-up. They do not upload or generate documents.
 
+## Deploy the live Vercel site
+
+The website is hosted by Vercel and uses Firebase for Authentication, Firestore and account-management functions. The GitHub `main` branch is the production source.
+
+1. In the Vercel project settings, set **Root Directory** to the repository root, **Framework Preset** to Vite, **Build Command** to `npm run build`, and **Output Directory** to `dist`.
+2. Add these environment variables under Vercel → Project → Settings → Environment Variables. Add them to Production (and Preview if you use preview deployments):
+
+   ```text
+   VITE_FIREBASE_API_KEY=<Firebase web app API key>
+   VITE_FIREBASE_AUTH_DOMAIN=claims-4f9b1.firebaseapp.com
+   VITE_FIREBASE_PROJECT_ID=claims-4f9b1
+   VITE_FIREBASE_MESSAGING_SENDER_ID=153360282447
+   VITE_FIREBASE_APP_ID=1:153360282447:web:f7738c78556c7e61994b3a
+   VITE_FIREBASE_MEASUREMENT_ID=G-4BPB308L2J
+   ```
+
+   Get the API key from Firebase Console → Project settings → General → Your apps → Web app config. These are public Firebase web-app settings, not service-account credentials. Never put a Firebase Admin SDK key in a `VITE_` variable.
+3. In Firebase Console → Authentication → Settings → Authorized domains, add the deployed Vercel domain, such as `claims-livid-tau.vercel.app`.
+4. Deploy the backend from this project folder after signing in and selecting the Firebase project:
+
+   ```powershell
+   firebase login
+   firebase use --add
+   npm ci
+   npm --prefix functions ci
+   npm run test:claims
+   npm run build
+   npm --prefix functions run build
+   firebase deploy --only functions,firestore:rules
+   ```
+
+   Choose project `claims-4f9b1` for the `default` alias. Run `npm run test:rules` first if JDK 21 or newer is installed. If the site still uses Firebase Hosting instead of Vercel, use `firebase deploy --only functions,firestore:rules,hosting` instead.
+5. Push the finished site code to GitHub `main` to trigger Vercel's production build. If Git is already connected, Vercel deploys automatically. Otherwise, open Vercel → Deployments → Redeploy on the latest `main` commit. Check that the deployment state is **Ready**, then open its production URL and test sign-in, a project dashboard, and a generated PDF.
+
+6. In Firebase Console → Authentication → Settings, verify the deployed website domain remains authorized. Email/Password must be enabled under Authentication → Sign-in method.
+
 ## Source map
 
 - `src/App.tsx` — workspace shell and navigation.
@@ -171,7 +218,7 @@ The Cloud Functions are in `functions/src/index.ts` and deploy to the configured
 - `src/VariationPdf.tsx` — printable variation quote and register.
 - `src/ClaimsPages.tsx` — claims, progress entry and assessment/payment records.
 - `src/claim-model.ts` — claim calculations, variation pricing and carry-forward helpers.
-- `src/DocumentsPage.tsx` and `src/ClaimPdf.tsx` — browser-generated claimant payment claim.
+- `src/DocumentsPage.tsx` and `src/ClaimPdf.tsx` — browser-generated payment claim, assessment and invoice record PDFs.
 - `tests/claim-model.test.mjs` — calculation tests.
 - `tests/firestore-rules.test.mjs` — emulator security tests.
 - `firestore.rules` — client-side Firestore access policy.

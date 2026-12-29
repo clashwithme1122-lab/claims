@@ -30,7 +30,7 @@ function contractTime(project: ProjectRecord) {
   return { totalDays, elapsed, percent, value: (project.originalContractValue || 0) * percent / 100 };
 }
 
-export function ProjectsPage({ session }: { session: WorkspaceSession }) {
+export function ProjectsPage({ session, openCreate = 0, onCreateHandled }: { session: WorkspaceSession; openCreate?: number; onCreateHandled?: () => void }) {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [users, setUsers] = useState<WorkspaceUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,6 +54,7 @@ export function ProjectsPage({ session }: { session: WorkspaceSession }) {
     finally { setLoading(false); }
   }, [session.role, session.user.uid]);
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { if (openCreate && session.role === "admin") { setEditing("new"); onCreateHandled?.(); } }, [openCreate, session.role, onCreateHandled]);
   const filtered = useMemo(() => projects.filter((project) => `${project.name} ${project.code} ${project.clientName} ${project.contractNumber}`.toLowerCase().includes(search.toLowerCase())), [projects, search]);
   const handleSave = async (values: Omit<ProjectRecord, "id">) => {
     if (editing === "new") {

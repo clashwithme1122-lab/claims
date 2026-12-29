@@ -76,6 +76,22 @@ export type ClaimAssessment = {
   retentionReleased: number;
 };
 
+export type ClaimAttachmentNames = { contract: string[]; claim: string[]; variation: string[] };
+
+export type AssessmentCalculation = {
+  grossCumulative: number;
+  previousGrossApproved: number;
+  approvedAmount: number;
+  retentionWithheld: number;
+  retentionReleased: number;
+  retentionThisClaim: number;
+  netPayable: number;
+  previousPayments: number;
+  thisPayment: number;
+  gst: number;
+  total: number;
+};
+
 export type ClaimCalculation = {
   contractCumulative: number;
   approvedVariationsCumulative: number;
@@ -134,6 +150,11 @@ export type ClaimRecord = {
   paymentDate?: string;
   amountPaid?: number;
   attachmentNames?: string[];
+  attachmentNamesByGroup?: ClaimAttachmentNames;
+  builderInvoiceDate?: string;
+  builderVendorReference?: string;
+  builderAgreementNumber?: string;
+  builderApproverName?: string;
   lockedCalculation?: ClaimCalculation;
   lockedProjectSnapshot?: LockedProjectSnapshot;
   lockedVariationsSnapshot?: VariationRecord[];
@@ -212,6 +233,29 @@ export function calculateClaim(project: ProjectRecord, claim: CalculationClaim, 
   const thisClaimExGst = money(cumulativeNet - previousCertified);
   const gst = money(thisClaimExGst * (project.gstRate / 100));
   return { contractCumulative, approvedVariationsCumulative, unapprovedVariationsThisClaim, grossCumulative, retentionBase, retentionWithheld, retentionReleased, cumulativeNet, previousCertified, thisClaimExGst, gst, thisClaimIncGst: money(thisClaimExGst + gst) };
+}
+
+export function calculateAssessment(project: ProjectRecord, claim: ClaimRecord): AssessmentCalculation {
+  const assessment = claim.assessment || {
+    contractCumulative: 0,
+    variationsCumulative: 0,
+    unapprovedVariationsCumulative: 0,
+    retentionWithheld: 0,
+    retentionReleased: 0,
+  };
+  const grossCumulative = money(Number(assessment.contractCumulative || 0) + Number(assessment.variationsCumulative || 0) + Number(assessment.unapprovedVariationsCumulative || 0));
+  const previousWithheld = money(Number(claim.previousRetentionWithheld ?? project.openingRetentionWithheld ?? 0));
+  const previousReleased = money(Number(claim.previousRetentionReleased ?? project.openingRetentionReleased ?? 0));
+  const retentionWithheld = money(Number(assessment.retentionWithheld || 0));
+  const retentionReleased = money(Number(assessment.retentionReleased || 0));
+  const previousPayments = money(Number(claim.previousCertifiedAmount || 0));
+  const previousGrossApproved = money(previousPayments + previousWithheld - previousReleased);
+  const approvedAmount = money(grossCumulative - previousGrossApproved);
+  const retentionThisClaim = money((retentionWithheld - previousWithheld) - (retentionReleased - previousReleased));
+  const netPayable = money(grossCumulative - retentionWithheld + retentionReleased);
+  const thisPayment = money(netPayable - previousPayments);
+  const gst = money(thisPayment * Number(project.gstRate || 0) / 100);
+  return { grossCumulative, previousGrossApproved, approvedAmount, retentionWithheld, retentionReleased, retentionThisClaim, netPayable, previousPayments, thisPayment, gst, total: money(thisPayment + gst) };
 }
 
 export function buildClaimCarryForward(project: ProjectRecord, previous: ClaimRecord | undefined, variations: VariationRecord[]): ClaimCarryForward {

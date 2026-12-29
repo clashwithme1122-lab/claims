@@ -43,7 +43,9 @@ test("Firestore rules scope teams, freeze submitted and assessed claim data, pro
 
   await assertFails(updateDoc(doc(teamA, "claims/claim-a-submitted"), { contractProgress: { "line-1": 90 } }));
   await assertFails(updateDoc(doc(teamA, "claims/claim-a-submitted"), { assessment: { retentionWithheld: 1 } }));
+  await assertFails(updateDoc(doc(teamA, "claims/claim-a-submitted"), { attachmentNamesByGroup: { contract: ["x"], claim: [], variation: [] } }));
   await assertFails(updateDoc(doc(teamA, "claims/claim-a-draft"), { assessment: { retentionWithheld: 1 } }));
+  await assertSucceeds(updateDoc(doc(teamA, "claims/claim-a-draft"), { attachmentNamesByGroup: { contract: ["scope.pdf"], claim: ["photos.pdf"], variation: [] } }));
   await assertFails(updateDoc(doc(teamA, "users/team-a"), { role: "admin" }));
   await assertFails(setDoc(doc(teamA, "users/another-user"), { role: "admin", disabled: false }));
 

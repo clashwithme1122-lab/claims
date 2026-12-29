@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   Activity, ArrowRight, Bell, BriefcaseBusiness,
-  Check, ChevronDown, CircleHelp, ClipboardCheck, Clock3, FileText, FolderKanban,
+  Check, ChevronDown, CircleHelp, ClipboardCheck, FileText, FolderKanban,
   KeyRound, LockKeyhole, Mail, MoreHorizontal, Plus, Search, Settings,
   ShieldCheck, SlidersHorizontal, UserRound, UserRoundPlus, Users, X,
 } from "lucide-react";
@@ -20,6 +20,7 @@ import { ClaimsPage } from "./ClaimsPages";
 import { VariationsPage } from "./VariationsPage";
 import { ProjectsPage } from "./ProjectsPage";
 import { DocumentsPage } from "./DocumentsPage";
+import { calculateAssessment, calculateClaim, formatAud, type ClaimRecord, type ProjectRecord, type VariationRecord } from "./claim-model";
 
 type ManagedUser = {
   uid: string;
@@ -79,6 +80,9 @@ function todayLabel() {
 export function App() {
   const { loading, session, error: sessionError } = useAuth();
   const [section, setSection] = useState<Section>("overview");
+  const [createIntent, setCreateIntent] = useState<{ section: "projects" | "claims" | "variations"; nonce: number } | null>(null);
+  const [createNonce, setCreateNonce] = useState(0);
+  const openCreate = (target: "projects" | "claims" | "variations") => { const nonce = createNonce + 1; setCreateNonce(nonce); setCreateIntent({ section: target, nonce }); setSection(target); };
 
   if (loading) return <div className="boot-screen"><img className="brand-logo boot-logo" src="/precise-way-logo.png" alt="Precise Way Engineering" /><div className="spinner" /><span>Opening your workspace…</span></div>;
   if (!session) return <AuthScreen initialMessage={sessionError} />;
@@ -105,12 +109,12 @@ export function App() {
 
       <main className="main-area">
         <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <strong>{sectionTitle(section)}</strong></div><div className="top-actions"><div className="phase-chip"><span className="status-dot" /> Claims workspace</div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button><div className="top-avatar avatar">{initials(session.displayName)}</div></div></header>
-        {section === "overview" && <Overview session={session} onPeople={() => setSection("people")} />}
+        {section === "overview" && <Overview session={session} onPeople={() => setSection("people")} onCreate={openCreate} />}
         {section === "people" && session.role === "admin" && <PeoplePage session={session} />}
-        {section === "people" && session.role !== "admin" && <Overview session={session} onPeople={() => setSection("overview")} />}
-        {section === "projects" && <ProjectsPage session={session} />}
-        {section === "claims" && <ClaimsPage session={session} />}
-        {section === "variations" && <VariationsPage session={session} />}
+        {section === "people" && session.role !== "admin" && <Overview session={session} onPeople={() => setSection("overview")} onCreate={openCreate} />}
+        {section === "projects" && <ProjectsPage session={session} openCreate={createIntent?.section === "projects" ? createIntent.nonce : 0} onCreateHandled={() => setCreateIntent(null)} />}
+        {section === "claims" && <ClaimsPage session={session} openCreate={createIntent?.section === "claims" ? createIntent.nonce : 0} onCreateHandled={() => setCreateIntent(null)} />}
+        {section === "variations" && <VariationsPage session={session} openCreate={createIntent?.section === "variations" ? createIntent.nonce : 0} onCreateHandled={() => setCreateIntent(null)} />}
         {section === "documents" && <DocumentsPage session={session} />}
         {section === "settings" && session.role === "admin" && <SettingsPage />}
       </main>
@@ -128,46 +132,65 @@ function sectionTitle(section: Section) {
   return ({ overview: "Overview", people: "People & access", projects: "Projects", claims: "Progress claims", variations: "Variations", documents: "Documents", settings: "Settings" })[section];
 }
 
-function Overview({ session, onPeople }: { session: { user: { uid: string }; role: AppRole; displayName: string }; onPeople: () => void }) {
+function Overview({ session, onPeople, onCreate }: { session: { user: { uid: string }; role: AppRole; displayName: string }; onPeople: () => void; onCreate: (target: "projects" | "claims" | "variations") => void }) {
+  const [projects, setProjects] = useState<ProjectRecord[]>([]);
+  const [claims, setClaims] = useState<ClaimRecord[]>([]);
+  const [variations, setVariations] = useState<VariationRecord[]>([]);
   const [teamCount, setTeamCount] = useState<number | null>(null);
-  const [projectCount, setProjectCount] = useState<number | null>(null);
-  const [openClaimCount, setOpenClaimCount] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   useEffect(() => {
-    const userFilter = (name: string) => session.role === "admin" ? collection(db, name) : query(collection(db, name), where("assignedUserIds", "array-contains", session.user.uid));
-    Promise.all([getDocs(userFilter("projects")), getDocs(userFilter("claims"))]).then(([projectSnapshot, claimSnapshot]) => {
-      setProjectCount(projectSnapshot.docs.filter((item) => item.data().active !== false).length);
-      setOpenClaimCount(claimSnapshot.docs.filter((item) => item.data().status !== "assessed").length);
-    }).catch(() => { setProjectCount(null); setOpenClaimCount(null); });
-    if (session.role === "admin") getDocs(collection(db, "users")).then((snapshot) => setTeamCount(snapshot.size)).catch(() => setTeamCount(null));
+    let alive = true;
+    const scoped = (name: string) => session.role === "admin" ? collection(db, name) : query(collection(db, name), where("assignedUserIds", "array-contains", session.user.uid));
+    Promise.all([getDocs(scoped("projects")), getDocs(scoped("claims")), getDocs(scoped("variations")), session.role === "admin" ? getDocs(collection(db, "users")) : Promise.resolve(null)])
+      .then(([projectSnapshot, claimSnapshot, variationSnapshot, peopleSnapshot]) => {
+        if (!alive) return;
+        setProjects(projectSnapshot.docs.map((item) => ({ id: item.id, ...item.data() } as ProjectRecord)).filter((item) => item.active !== false));
+        setClaims(claimSnapshot.docs.map((item) => ({ id: item.id, ...item.data() } as ClaimRecord)));
+        setVariations(variationSnapshot.docs.map((item) => ({ id: item.id, ...item.data() } as VariationRecord)));
+        if (peopleSnapshot) setTeamCount(peopleSnapshot.size);
+      }).catch((loadError) => { if (alive) setError(friendlyError(loadError)); }).finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
   }, [session.role, session.user.uid]);
+  const projectFor = (claim: ClaimRecord) => projects.find((project) => project.id === claim.projectId);
+  const claimVariations = (claim: ClaimRecord) => variations.filter((item) => item.projectId === claim.projectId);
+  const claimed = claims.filter((claim) => claim.status !== "draft").reduce((sum, claim) => { const project = projectFor(claim); return sum + (project ? calculateClaim(project, claim, claimVariations(claim)).thisClaimExGst : 0); }, 0);
+  const approved = claims.filter((claim) => claim.status === "assessed").reduce((sum, claim) => { const project = projectFor(claim); return sum + (project ? calculateAssessment(project, claim).thisPayment : 0); }, 0);
+  const paid = claims.filter((claim) => claim.status === "assessed").reduce((sum, claim) => sum + Number(claim.amountPaid || 0), 0);
+  const outstanding = Math.max(0, approved - paid);
+  const retentionHeld = projects.reduce((sum, project) => {
+    const latest = claims.filter((item) => item.projectId === project.id && item.status !== "draft").sort((a, b) => b.claimNumber - a.claimNumber)[0];
+    if (!latest) return sum;
+    if (latest.status === "assessed" && latest.assessment) return sum + Math.max(0, Number(latest.assessment.retentionWithheld || 0) - Number(latest.assessment.retentionReleased || 0));
+    const calculation = calculateClaim(project, latest, variations.filter((item) => item.projectId === project.id));
+    return sum + Math.max(0, calculation.retentionWithheld - calculation.retentionReleased);
+  }, 0);
+  const recent = [...claims].sort((a, b) => b.claimNumber - a.claimNumber).slice(0, 5);
+  const today = new Date();
+  const overdue = variations.filter((item) => item.status === "submitted" && item.submittedDate && (today.valueOf() - new Date(`${item.submittedDate}T00:00:00`).valueOf()) / 86400000 >= 21);
   const firstName = session.displayName.trim().split(/\s+/)[0] || "there";
-  return <div className="content-wrap">
-    <div className="welcome-row"><div><div className="eyebrow">{todayLabel()} <span className="eyebrow-dot" /> YOUR WORKSPACE</div><h1>Good afternoon, {firstName}<span className="wave">.</span></h1><p className="lede">Your claim workspace is ready. Here’s where the setup stands.</p></div><button className="quiet-button"><Clock3 size={16} /> Recent activity</button></div>
-    <section className="metrics-grid" aria-label="Workspace status">
-      <article className="metric-card"><div className="metric-top"><span>Active projects</span><div className="metric-icon green-icon"><FolderKanban size={17} /></div></div><div className="metric-value">{projectCount === null ? "—" : projectCount.toString().padStart(2, "0")}</div><div className="metric-foot"><span className="metric-note">Project register</span><ArrowRight size={15} /></div></article>
-      <article className="metric-card"><div className="metric-top"><span>Claims in progress</span><div className="metric-icon blue-icon"><ClipboardCheck size={17} /></div></div><div className="metric-value">{openClaimCount === null ? "—" : openClaimCount.toString().padStart(2, "0")}</div><div className="metric-foot"><span className="metric-note">Draft and submitted claims</span><ArrowRight size={15} /></div></article>
-      <article className="metric-card"><div className="metric-top"><span>Team members</span><div className="metric-icon gold-icon"><Users size={17} /></div></div><div className="metric-value">{teamCount === null ? "—" : teamCount.toString().padStart(2, "0")}</div><div className="metric-foot"><span className="metric-note">Accounts with workspace access</span>{session.role === "admin" && <button className="text-link" onClick={onPeople}>Manage <ArrowRight size={13} /></button>}</div></article>
-      <article className="metric-card"><div className="metric-top"><span>Security</span><div className="metric-icon lilac-icon"><ShieldCheck size={17} /></div></div><div className="metric-value metric-word">Protected</div><div className="metric-foot"><span className="good-state"><Check size={13} /> Role-based access</span></div></article>
-    </section>
-
-    <section className="overview-lower">
-      <article className="panel setup-panel"><div className="panel-heading"><div><div className="section-kicker">YOUR SETUP</div><h2>Claims workspace</h2></div><span className="completion-label">04 <span>of</span> 05</span></div><p className="panel-description">The project, variation and progress claim workflows are ready for your records.</p>
-        <div className="progress-track"><span className="setup-progress-live" /></div><div className="setup-steps">
-          <div className="setup-step done"><div className="step-mark"><Check size={14} /></div><div><strong>Access & people</strong><span>Login, roles and account controls</span></div><span className="step-state">READY</span></div>
-          <div className="setup-step done"><div className="step-mark"><Check size={14} /></div><div><strong>Projects & contract lines</strong><span>Set up clients and contract values</span></div><span className="step-state">READY</span></div>
-          <div className="setup-step done"><div className="step-mark"><Check size={14} /></div><div><strong>Variations</strong><span>Register, approve and include VOs</span></div><span className="step-state">READY</span></div>
-          <div className="setup-step current"><div className="step-mark"><Check size={14} /></div><div><strong>Progress claims</strong><span>Line by line values, retention and GST</span></div><span className="step-state">READY</span></div>
-          <div className="setup-step"><div className="step-mark">5</div><div><strong>PDFs & document delivery</strong><span>Print-ready export and Cloudinary link</span></div><span className="step-state queued">UP NEXT</span></div>
-        </div>
-      </article>
-      <article className="panel access-panel"><div className="panel-heading"><div><div className="section-kicker">ACCESS CONTROL</div><h2>People in your workspace</h2></div><div className="access-shield"><LockKeyhole size={17} /></div></div><p className="panel-description">Accounts are invited by an administrator. There is no public sign-up.</p>
-        <div className="access-list"><div className="access-list-row"><div className="access-list-icon"><Mail size={16} /></div><div><strong>Email sign-in</strong><span>Password reset by secure email link</span></div><span className="mini-check"><Check size={14} /></span></div><div className="access-list-row"><div className="access-list-icon"><ShieldCheck size={16} /></div><div><strong>Role enforcement</strong><span>Access checked in Firebase rules</span></div><span className="mini-check"><Check size={14} /></span></div><div className="access-list-row"><div className="access-list-icon"><KeyRound size={16} /></div><div><strong>Microsoft sign-in</strong><span>Provider-ready for a later switch-on</span></div><span className="later-pill">LATER</span></div></div>
-        {session.role === "admin" && <button className="outline-button access-button" onClick={onPeople}><Users size={15} /> Open user management <ArrowRight size={15} /></button>}
-      </article>
-    </section>
-    <footer className="page-footer"><span>PRECISE WAY ENGINEERING</span><span>Progress Claims Workspace <i /> Phase 1</span></footer>
+  const projectProgress = (project: ProjectRecord) => {
+    const latest = claims.filter((item) => item.projectId === project.id && item.status !== "draft").sort((a, b) => b.claimNumber - a.claimNumber)[0];
+    const projectVos = variations.filter((item) => item.projectId === project.id);
+    const base = Number(project.originalContractValue || 0) + projectVos.filter((item) => item.status === "approved").reduce((sum, item) => sum + Number(item.approvedAmount ?? item.amount ?? 0), 0);
+    if (!latest || !base) return { percent: 0, label: "No submitted claims" };
+    const value = latest.status === "assessed" && latest.assessment ? Number(latest.assessment.contractCumulative || 0) + Number(latest.assessment.variationsCumulative || 0) : calculateClaim(project, latest, projectVos).contractCumulative + calculateClaim(project, latest, projectVos).approvedVariationsCumulative;
+    return { percent: Math.min(100, Math.max(0, value / base * 100)), label: `${Math.min(100, Math.max(0, value / base * 100)).toFixed(0)}% claimed` };
+  };
+  const statusCounts = ["draft", "submitted", "assessed"].map((status) => ({ status, count: claims.filter((claim) => claim.status === status).length }));
+  return <div className="content-wrap overview-dashboard">
+    <div className="welcome-row"><div><div className="eyebrow">{todayLabel()} <span className="eyebrow-dot" /> YOUR WORKSPACE</div><h1>Good afternoon, {firstName}<span className="wave">.</span></h1><p className="lede">Your projects, claims, payments and retention at a glance.</p></div><div className="dashboard-quick-actions">{session.role === "admin" && <button className="primary-button" onClick={() => onCreate("projects")}><Plus size={15} /> New project</button>}<button className="outline-button" disabled={!projects.length} title={!projects.length ? "No assigned project is available" : "Start a new claim"} onClick={() => onCreate("claims")}><Plus size={15} /> New claim</button><button className="outline-button" disabled={!projects.length} title={!projects.length ? "No assigned project is available" : "Create a variation"} onClick={() => onCreate("variations")}><Plus size={15} /> New variation</button></div></div>
+    {error && <div className="form-message error-message">{error}</div>}
+    <section className="metrics-grid dashboard-metrics" aria-label="Live claim totals"><Metric title="Total claimed · ex GST" value={formatAud(claimed)} icon={<FileText size={17} />} tone="green" /> <Metric title="Approved · ex GST" value={formatAud(approved)} icon={<ClipboardCheck size={17} />} tone="blue" /><Metric title="Paid · ex GST" value={formatAud(paid)} icon={<Check size={17} />} tone="gold" /><Metric title="Outstanding · ex GST" value={formatAud(outstanding)} icon={<Activity size={17} />} tone="lilac" /><Metric title="Retention held" value={formatAud(retentionHeld)} icon={<ShieldCheck size={17} />} tone="green" /></section>
+    <section className="dashboard-grid"><article className="panel dashboard-panel"><div className="panel-heading"><div><div className="section-kicker">CLAIMS</div><h2>Claims by status</h2></div><span className="dashboard-total">{claims.length} total</span></div>{loading ? <div className="dashboard-empty">Loading claim data…</div> : claims.length ? <div className="dashboard-status-list">{statusCounts.map(({ status, count }) => <div key={status}><span className={`status-dot status-dot-${status}`} /><strong>{status}</strong><div className="dashboard-status-track"><i style={{ width: `${claims.length ? count / claims.length * 100 : 0}%` }} /></div><b>{count}</b></div>)}</div> : <div className="dashboard-empty">No claims yet. Start a claim from one of your projects.</div>}</article>
+      <article className="panel dashboard-panel"><div className="panel-heading"><div><div className="section-kicker">VARIATIONS</div><h2>Pending 21+ days</h2></div><span className={overdue.length ? "dashboard-alert-count" : "dashboard-total"}>{overdue.length}</span></div>{overdue.length ? <div className="dashboard-overdue-list">{overdue.slice(0, 4).map((item) => <div key={item.id}><strong>{item.projectCode}-VO-{String(item.number).padStart(3, "0")}</strong><span>{item.description}</span><b>{Math.floor((today.valueOf() - new Date(`${item.submittedDate}T00:00:00`).valueOf()) / 86400000)} days</b></div>)}</div> : <div className="dashboard-empty">No submitted variations are 21 days overdue.</div>}</article></section>
+    <section className="dashboard-grid"><article className="panel dashboard-panel"><div className="panel-heading"><div><div className="section-kicker">RECENT ACTIVITY</div><h2>Recent claims</h2></div></div>{recent.length ? <div className="dashboard-recent-list">{recent.map((claim) => { const project = projectFor(claim); const amount = !project ? 0 : claim.status === "assessed" ? calculateAssessment(project, claim).thisPayment : calculateClaim(project, claim, claimVariations(claim)).thisClaimExGst; return <div key={claim.id}><span className="recent-claim-mark"><FileText size={14} /></span><div><strong>PC-{String(claim.claimNumber).padStart(3, "0")} · {claim.projectName}</strong><small>{claim.periodEnd || "Date not set"} · {claim.status}</small></div><b>{formatAud(amount)}</b></div>; })}</div> : <div className="dashboard-empty">No recent claims. New claims will appear here.</div>}</article>
+      <article className="panel dashboard-panel"><div className="panel-heading"><div><div className="section-kicker">PROJECT DELIVERY</div><h2>Project progress</h2></div><span className="dashboard-total">{projects.length}</span></div>{projects.length ? <div className="dashboard-project-list">{projects.slice(0, 6).map((project) => { const progress = projectProgress(project); return <div key={project.id}><div><strong>{project.name}</strong><span>{progress.label}</span></div><div className="dashboard-project-track"><i style={{ width: `${progress.percent}%` }} /></div><b>{progress.percent.toFixed(0)}%</b></div>; })}</div> : <div className="dashboard-empty">No projects have been assigned to this account yet.</div>}</article></section>
+    {session.role === "admin" && <div className="dashboard-admin-footer"><span><Users size={14} /> {teamCount === null ? "Team access" : `${teamCount} accounts`} · role-based project access</span><button className="text-link" onClick={onPeople}>Manage people <ArrowRight size={13} /></button></div>}
   </div>;
 }
+
+function Metric({ title, value, icon, tone }: { title: string; value: string; icon: ReactNode; tone: string }) { return <article className="metric-card"><div className="metric-top"><span>{title}</span><div className={`metric-icon ${tone}-icon`}>{icon}</div></div><div className="metric-value dashboard-value">{value}</div><div className="metric-foot"><span className="metric-note">Live Firestore data</span></div></article>; }
 
 function AuthScreen({ initialMessage }: { initialMessage: string | null }) {
   const [mode, setMode] = useState<"login" | "reset">("login");
@@ -194,7 +217,7 @@ function AuthScreen({ initialMessage }: { initialMessage: string | null }) {
     } catch (error) { setMessage(friendlyError(error)); }
     finally { setBusy(false); }
   };
-  return <div className="auth-screen"><div className="auth-brand"><img className="brand-logo" src="/precise-way-logo.png" alt="Precise Way Engineering" /></div><div className="auth-art"><div className="art-grid" /><div className="auth-art-copy"><div className="section-kicker">PROGRESS CLAIMS WORKSPACE</div><h2>Good work,<br />clearly accounted for.</h2><p>One place for project progress, variations and claims.</p><div className="art-line"><span /><span /><span /></div></div><div className="art-footer">PRECISE WAY ENGINEERING <i /> NSW, AUSTRALIA</div></div><div className="auth-main"><div className="auth-form-wrap"><div className="auth-heading"><div className="login-symbol"><LockKeyhole size={20} /></div><div className="section-kicker">SECURE WORKSPACE</div><h1>{mode === "login" ? "Welcome back" : "Reset your password"}</h1><p>{mode === "login" ? "Sign in with the account your administrator provided." : "We’ll email you a link to choose a new password."}</p></div><form className="login-form" onSubmit={handleSubmit}><label htmlFor="email">Work email</label><div className="input-wrap"><Mail size={16} /><input id="email" type="email" autoComplete="email" placeholder="you@preciseway.com.au" required value={email} onChange={(event) => setEmail(event.target.value)} /></div>{mode === "login" && <><div className="password-label"><label htmlFor="password">Password</label><button type="button" className="text-link" onClick={() => { setMode("reset"); setMessage(""); }}>Forgot password?</button></div><div className="input-wrap"><KeyRound size={16} /><input id="password" type="password" autoComplete="current-password" placeholder="Enter your password" required value={password} onChange={(event) => setPassword(event.target.value)} /></div></>}{message && <div className={`form-message ${success ? "success-message" : "error-message"}`}>{success && <Check size={15} />}{message}</div>}<button className="primary-button login-submit" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in to workspace" : "Send reset link"}<ArrowRight size={16} /></button></form>{mode === "reset" && <button className="back-link" onClick={() => { setMode("login"); setMessage(""); }}>← Back to sign in</button>}<div className="no-signup"><ShieldCheck size={15} /> Access is managed by your Precise Way administrator.</div><div className="microsoft-note"><div className="microsoft-mark">M</div><span>Microsoft sign-in can be enabled for this workspace later.</span></div></div><div className="auth-copyright">© 2026 Precise Way Engineering <span>Privacy & security</span></div></div></div>;
+  return <div className="auth-screen"><div className="auth-brand"><img className="brand-logo" src="/precise-way-logo.png" alt="Precise Way Engineering" /></div><div className="auth-art"><div className="art-grid" /><div className="auth-art-copy"><div className="section-kicker">PROGRESS CLAIMS WORKSPACE</div><h2>Good work,<br />clearly accounted for.</h2><p>One place for project progress, variations and claims.</p><div className="art-line"><span /><span /><span /></div></div><div className="art-footer">PRECISE WAY ENGINEERING <i /> NSW, AUSTRALIA</div></div><div className="auth-main"><div className="auth-form-wrap"><div className="auth-heading"><div className="login-symbol"><LockKeyhole size={20} /></div><div className="section-kicker">SECURE WORKSPACE</div><h1>{mode === "login" ? "Welcome back" : "Reset your password"}</h1><p>{mode === "login" ? "Sign in with the account your administrator provided." : "We’ll email you a link to choose a new password."}</p></div><form className="login-form" onSubmit={handleSubmit}><label htmlFor="email">Work email</label><div className="input-wrap"><Mail size={16} /><input id="email" type="email" autoComplete="email" placeholder="you@preciseway.com.au" required value={email} onChange={(event) => setEmail(event.target.value)} /></div>{mode === "login" && <><div className="password-label"><label htmlFor="password">Password</label><button type="button" className="text-link" onClick={() => { setMode("reset"); setMessage(""); }}>Forgot password?</button></div><div className="input-wrap"><KeyRound size={16} /><input id="password" type="password" autoComplete="current-password" placeholder="Enter your password" required value={password} onChange={(event) => setPassword(event.target.value)} /></div></>}{message && <div className={`form-message ${success ? "success-message" : "error-message"}`}>{success && <Check size={15} />}{message}</div>}<button className="primary-button login-submit" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in to workspace" : "Send reset link"}<ArrowRight size={16} /></button></form>{mode === "reset" && <button className="back-link" onClick={() => { setMode("login"); setMessage(""); }}>← Back to sign in</button>}<div className="no-signup"><ShieldCheck size={15} /> Access is managed by your Precise Way administrator.</div></div><div className="auth-copyright">© 2026 Precise Way Engineering <span>Privacy & security</span></div></div></div>;
 }
 
 function PeoplePage({ session }: { session: { user: { uid: string; email: string | null }; displayName: string } }) {

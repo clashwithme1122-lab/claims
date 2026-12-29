@@ -75,7 +75,7 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'contractProgress', 'variationProgress', 'unapprovedVariationIds',
             'retentionRelease', 'retentionOverrideAmount', 'retentionOverrideReason',
-            'attachmentNames', 'lockedCalculation', 'lockedProjectSnapshot', 'lockedVariationsSnapshot',
+            'attachmentNames', 'attachmentNamesByGroup', 'lockedCalculation', 'lockedProjectSnapshot', 'lockedVariationsSnapshot',
             'status', 'submittedAt', 'updatedAt'
           ]));
       allow delete: if isAdmin();

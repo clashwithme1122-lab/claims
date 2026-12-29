@@ -44,6 +44,24 @@ test("manual cumulative retention override preserves the requested assessed exam
   assert.equal(result.thisClaimIncGst, 42939.6);
 });
 
+test("assessment record calculates the requested $42,939.60 example from cumulative assessed values", () => {
+  const claim = {
+    id: "claim-assessed", projectId: project.id, projectName: project.name, projectCode: project.code, assignedUserIds: ["admin"],
+    claimNumber: 1, status: "assessed", periodStart: "2026-01-01", periodEnd: "2026-01-31",
+    contractProgress: { "line-1": 100 }, variationProgress: {}, unapprovedVariationIds: ["vo-1"],
+    previousCertifiedAmount: 82030, previousRetentionWithheld: 6310, previousRetentionReleased: 0, retentionRelease: 0,
+    assessment: { contractCumulative: 126200, variationsCumulative: 1400, unapprovedVariationsCumulative: 0, retentionWithheld: 6534, retentionReleased: 0 },
+    createdByUid: "admin", createdByName: "Admin",
+  };
+  const result = model.calculateAssessment(project, claim);
+  assert.equal(result.previousGrossApproved, 88340);
+  assert.equal(result.approvedAmount, 39260);
+  assert.equal(result.retentionThisClaim, 224);
+  assert.equal(result.thisPayment, 39036);
+  assert.equal(result.gst, 3903.6);
+  assert.equal(result.total, 42939.6);
+});
+
 test("later claim carries submitted values and cumulative releases without deducting an old release again", () => {
   const firstResult = model.calculateClaim(project, firstClaim, [submittedVariation]);
   const previous = { id: "claim-1", projectId: project.id, projectName: project.name, projectCode: project.code, assignedUserIds: ["admin"], claimNumber: 1, status: "submitted", periodStart: "2026-01-01", periodEnd: "2026-01-31", contractProgress: firstClaim.contractProgress, variationProgress: firstClaim.variationProgress, unapprovedVariationIds: firstClaim.unapprovedVariationIds, previousUnapprovedVariationIds: [], previousCertifiedAmount: firstClaim.previousCertifiedAmount, previousRetentionWithheld: firstClaim.previousRetentionWithheld, previousRetentionReleased: firstClaim.previousRetentionReleased, retentionRelease: firstClaim.retentionRelease, createdByUid: "admin", createdByName: "Admin", lockedCalculation: firstResult };

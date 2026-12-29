@@ -173,8 +173,6 @@ h1 { color: #22302b; font: 700 27px Manrope, sans-serif; letter-spacing: -1.1px;
 .back-link { background: none; border: 0; color: #4c7e5b; font-size: 10px; margin-top: 17px; padding: 0; }
 .no-signup { align-items: flex-start; border-top: 1px solid #edf0ed; color: #89958e; display: flex; font-size: 9px; gap: 7px; line-height: 1.45; margin-top: 25px; padding-top: 15px; }
 .no-signup svg { color: #659272; flex: none; }
-.microsoft-note { align-items: center; color: #a0a9a3; display: flex; font-size: 9px; gap: 7px; margin-top: 21px; }
-.microsoft-mark { align-items: center; border: 1px solid #e3e8e4; border-radius: 5px; color: #8d9891; display: flex; font: 700 10px Manrope, sans-serif; height: 20px; justify-content: center; width: 20px; }
 .auth-copyright { bottom: 20px; color: #a7b0aa; display: flex; font-size: 8px; justify-content: space-between; left: 38px; position: absolute; right: 38px; }
 .auth-copyright span { color: #9ca69f; }
 .boot-screen { align-items: center; background: #f6f7f4; color: #75817d; display: flex; flex-direction: column; font-size: 11px; gap: 11px; height: 100vh; justify-content: center; }
@@ -751,3 +749,62 @@ h1 { color: #22302b; font: 700 27px Manrope, sans-serif; letter-spacing: -1.1px;
   .project-modal-actions .outline-button, .project-modal-actions .primary-button { font-size: 8px; padding: 7px 9px; }
   .claim-pdf-brand > img { width: 135px; }
 }
+
+/* Live overview */
+.overview-dashboard { max-width: none; }
+.dashboard-quick-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 7px; }
+.dashboard-quick-actions .primary-button, .dashboard-quick-actions .outline-button { align-items: center; display: inline-flex; gap: 5px; }
+.dashboard-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-bottom: 15px; }
+.dashboard-value { font-size: clamp(17px, 1.6vw, 23px); letter-spacing: -.65px; overflow-wrap: anywhere; }
+.dashboard-grid { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) minmax(300px, .83fr); margin-top: 14px; }
+.dashboard-panel { min-height: 205px; padding: 16px 17px; }
+.dashboard-total { color: #829087; font-size: 9px; }
+.dashboard-alert-count { align-items: center; background: #fff2ed; border-radius: 20px; color: #ae5137; display: inline-flex; font: 700 11px Manrope, sans-serif; height: 28px; justify-content: center; min-width: 28px; padding: 0 8px; }
+.dashboard-empty { align-items: center; color: #929d96; display: flex; font-size: 10px; justify-content: center; min-height: 135px; text-align: center; }
+.dashboard-status-list { display: grid; gap: 15px; margin-top: 22px; }
+.dashboard-status-list > div { align-items: center; display: grid; gap: 10px; grid-template-columns: 8px 85px minmax(80px, 1fr) 24px; }
+.dashboard-status-list strong { color: #57645c; font-size: 10px; text-transform: capitalize; }
+.dashboard-status-list b { color: #3f4b44; font-size: 10px; text-align: right; }
+.dashboard-status-list .status-dot { border-radius: 50%; height: 7px; width: 7px; }
+.status-dot-draft { background: #a8b0ab; }.status-dot-submitted { background: #d19b4e; }.status-dot-assessed { background: #4b8b64; }
+.dashboard-status-track, .dashboard-project-track { background: #edf0ed; border-radius: 9px; height: 6px; overflow: hidden; }
+.dashboard-status-track i, .dashboard-project-track i { background: #4c8a65; border-radius: inherit; display: block; height: 100%; }
+.dashboard-overdue-list, .dashboard-recent-list, .dashboard-project-list { display: grid; margin-top: 12px; }
+.dashboard-overdue-list > div { align-items: center; border-bottom: 1px solid #eff2ef; display: grid; gap: 8px; grid-template-columns: 95px minmax(0, 1fr) auto; min-height: 39px; }
+.dashboard-overdue-list strong { color: #384940; font-size: 9px; }.dashboard-overdue-list span { color: #78847c; font-size: 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.dashboard-overdue-list b { color: #a95d3e; font-size: 8px; }
+.dashboard-recent-list > div { align-items: center; border-bottom: 1px solid #eff2ef; display: grid; gap: 9px; grid-template-columns: 28px minmax(0, 1fr) auto; min-height: 43px; }
+.recent-claim-mark { align-items: center; background: #f0f5f1; border-radius: 7px; color: #60836a; display: flex; height: 27px; justify-content: center; width: 27px; }
+.dashboard-recent-list strong, .dashboard-recent-list small { display: block; }.dashboard-recent-list strong { color: #435248; font-size: 9px; font-weight: 600; }.dashboard-recent-list small { color: #929c95; font-size: 8px; margin-top: 3px; text-transform: capitalize; }.dashboard-recent-list b { color: #43564a; font-size: 9px; }
+.dashboard-project-list { gap: 13px; }.dashboard-project-list > div { align-items: center; display: grid; gap: 10px; grid-template-columns: minmax(110px, 1fr) minmax(80px, 1.2fr) 32px; }
+.dashboard-project-list strong, .dashboard-project-list span { display: block; }.dashboard-project-list strong { color: #44534a; font-size: 9px; font-weight: 600; }.dashboard-project-list span { color: #929b95; font-size: 8px; margin-top: 3px; }.dashboard-project-list b { color: #4e6d57; font-size: 9px; text-align: right; }
+.dashboard-admin-footer { align-items: center; color: #87938b; display: flex; font-size: 9px; justify-content: space-between; margin-top: 13px; padding: 4px 2px; }.dashboard-admin-footer > span { align-items: center; display: inline-flex; gap: 6px; }
+.document-action-group { align-items: flex-start; display: flex; flex-direction: column; gap: 4px; min-width: 125px; }.document-action-group .action-link { font-size: 8px; }.document-action-group .action-link:disabled { color: #aeb6b0; cursor: not-allowed; }
+.documents-table th:last-child { min-width: 145px; }
+
+/* Claim print documents */
+.doc-blue-bar { background: #275d80; border: 0; color: #fff; font: 700 9px Manrope, sans-serif; letter-spacing: .35px; margin: 9px 0 5px; padding: 6px 8px; }
+.doc-amount-boxes { display: grid; gap: 8px; grid-template-columns: repeat(3, 1fr); margin: 10px 0; }
+.doc-amount-boxes > div { border: 1px solid #b9cedb; padding: 8px 10px; }.doc-amount-boxes > div:last-child { background: #275d80; border-color: #275d80; color: white; }
+.doc-amount-boxes span, .doc-amount-boxes strong { display: block; }.doc-amount-boxes span { color: #6f808b; font-size: 8px; }.doc-amount-boxes strong { color: #2e4a5c; font: 700 15px Manrope, sans-serif; margin-top: 4px; }.doc-amount-boxes > div:last-child span, .doc-amount-boxes > div:last-child strong { color: white; }
+.claim-print-page .claim-pdf-card { border-radius: 0; }.claim-print-page .claim-pdf-card h2 { background: #eaf1f5; color: #275d80; margin: -10px -12px 8px; padding: 6px 10px; }.claim-print-page .claim-pdf-card dl { grid-template-columns: 95px minmax(0, 1fr); }.claim-pdf-claimant dl { grid-template-columns: 95px minmax(0, 1fr) 95px minmax(0, 1fr) !important; }
+.claim-pdf-act { background: #f3f7f9; border-left-color: #397397; color: #536979; padding: 8px 10px; }.claim-pdf-signature-row { border-top: 1px solid #d7e1e7; color: #6e7d86; display: flex; font-size: 8px; justify-content: space-between; margin-top: 10px; padding-top: 7px; }
+.claim-pdf-table { border-collapse: collapse; width: 100%; }.claim-pdf-table th { background: #275d80; border-color: #4e7892; color: #fff; }.claim-pdf-table td { border-color: #cbd8df; }.claim-pdf-summary th:first-child { width: 4%; }.claim-pdf-summary th:nth-child(2) { text-align: left; width: 25%; }.claim-pdf-summary th:nth-child(n+3) { text-align: right; width: 14.2%; }.claim-pdf-summary td:nth-child(n+3) { text-align: right; }
+.claim-pdf-grand-row td { background: #dfeaf0; color: #234d68; }.claim-pdf-subtotal-row td { background: #eef3f6; color: #334b5b; }.claim-pdf-payment-summary { border-top-color: #275d80; grid-template-columns: repeat(3, 1fr); }.claim-pdf-payment-summary .claim-pdf-payable { background: #e5eff4; }.claim-pdf-payment-summary .claim-pdf-payable strong { color: #275d80; }
+.doc-attachment-group { margin: 12px 0; }.doc-attachment-group ol { color: #46565f; font-size: 9px; line-height: 1.7; margin: 7px 0 12px; padding-left: 24px; }
+.doc-internal-banner { align-items: center; background: #eaf1f5; border-left: 3px solid #275d80; color: #275d80; display: flex; font: 700 10px Manrope, sans-serif; justify-content: space-between; margin: 7px 0 12px; padding: 8px 10px; }.doc-internal-banner span { font-size: 8px; letter-spacing: .5px; text-transform: uppercase; }
+.doc-assessment-totals { display: grid; gap: 6px; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 12px 0; }.doc-assessment-totals > div { background: #f6f8f9; border: 1px solid #d4e0e6; padding: 8px; }.doc-assessment-totals span, .doc-assessment-totals strong { display: block; }.doc-assessment-totals span { color: #71808a; font-size: 7px; }.doc-assessment-totals strong { color: #344e5d; font: 700 11px Manrope, sans-serif; margin-top: 4px; }.doc-assessment-totals .doc-total-emphasis { background: #275d80; border-color: #275d80; }.doc-assessment-totals .doc-total-emphasis span, .doc-assessment-totals .doc-total-emphasis strong { color: white; }
+.doc-assessment-table th { text-align: right; }.doc-assessment-table th:first-child { text-align: left; width: 27%; }.doc-assessment-table th:not(:first-child) { width: 12.16%; }.doc-assessment-table td:not(:first-child) { text-align: right; }.doc-difference-mark { color: #af4d36; }.doc-assessment-summary-row { align-items: center; background: #eff4f6; display: grid; gap: 5px 12px; grid-template-columns: 1fr auto 1fr auto 1fr auto; margin-top: 10px; padding: 8px 10px; }.doc-assessment-summary-row span { color: #657883; font-size: 8px; }.doc-assessment-summary-row strong { color: #2f5368; font-size: 9px; }.doc-assessment-reason { border: 1px solid #d6e0e5; padding: 8px 10px; }.doc-assessment-reason span { color: #6e7e87; font-size: 8px; }.doc-assessment-reason strong { color: #314e60; float: right; font-size: 9px; }.doc-assessment-reason p { color: #59676e; font-size: 8px; margin: 8px 0 0; }
+.doc-meta-grid, .doc-invoice-meta { display: grid; gap: 0 12px; grid-template-columns: 1fr 1fr; }.doc-meta-grid { border: 1px solid #d6e0e5; padding: 6px 10px; }.doc-meta-grid span, .doc-meta-grid strong { border-bottom: 1px solid #e8edf0; padding: 6px 0; }.doc-meta-grid span { color: #74818a; font-size: 8px; }.doc-meta-grid strong { color: #3c505c; font-size: 8px; }
+.doc-invoice-meta { border: 1px solid #d5e0e6; grid-template-columns: repeat(3, 1fr); margin-bottom: 10px; }.doc-invoice-meta > div { border-bottom: 1px solid #e4ebef; border-right: 1px solid #e4ebef; min-height: 43px; padding: 7px 9px; }.doc-invoice-meta span, .doc-invoice-meta strong { display: block; }.doc-invoice-meta span { color: #74818a; font-size: 7px; }.doc-invoice-meta strong { color: #354f60; font-size: 9px; margin-top: 4px; }.doc-invoice-table td:last-child { text-align: right; width: 25%; }.doc-invoice-table tr td:first-child { width: 75%; }.doc-invoice-footer { border-top: 1px solid #cddbe2; color: #61727c; display: flex; font-size: 8px; justify-content: space-between; margin-top: 10px; padding-top: 8px; }.doc-internal-note { color: #697983; font-size: 8px; margin-top: 12px; }
+.claim-attachment-groups { border-top: 1px solid #edf0ed; margin-top: 13px; padding-top: 10px; }.claim-attachment-groups > p { color: #89948d; font-size: 9px; margin: 4px 0 8px; }.claim-attachment-groups .claim-attachment-names { display: grid; gap: 5px; margin: 8px 0; }.claim-attachment-groups textarea { min-height: 48px; }
+@media print {
+  @page { size: A4 landscape; margin: 10mm 12mm 13mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); color: #6f7e86; font: 8pt Arial, sans-serif; } }
+  .claim-print-screen, .claim-print-screen * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  .claim-print-page { box-sizing: border-box; margin: 0; min-height: 187mm; padding: 0; width: auto; break-after: page; page-break-after: always; }
+  .claim-print-page:last-child { break-after: auto; page-break-after: auto; }
+  .claim-pdf-table thead { display: table-header-group; }
+  .claim-pdf-table tr, .claim-pdf-card, .doc-assessment-totals, .doc-meta-grid, .doc-attachment-group { break-inside: avoid; page-break-inside: avoid; }
+  .claim-pdf-table td, .claim-pdf-table th { font-size: 7pt; }
+}
+@media (max-width: 850px) { .dashboard-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }.dashboard-metrics .metric-card:last-child { grid-column: span 2; }.dashboard-grid { grid-template-columns: 1fr; }.dashboard-quick-actions { width: 100%; } }
+@media (max-width: 650px) { .dashboard-quick-actions { align-items: stretch; display: grid; grid-template-columns: 1fr; }.dashboard-quick-actions button { justify-content: center; }.dashboard-status-list > div { grid-template-columns: 8px 65px minmax(40px, 1fr) 20px; }.dashboard-overdue-list > div { gap: 5px; grid-template-columns: 75px minmax(0, 1fr) auto; }.dashboard-project-list > div { grid-template-columns: 1fr 1fr 28px; }.doc-assessment-totals { grid-template-columns: repeat(2, 1fr); }.claim-print-controls > div { align-items: flex-end; flex-direction: column; }.claim-pdf-claimant dl { grid-template-columns: 1fr 1fr !important; } }
