@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { arrayUnion, collection, doc, getDocs, runTransaction, serverTimestamp, updateDoc, where, query } from "firebase/firestore";
 import { ArrowRight, Check, ClipboardCheck, FileText, Plus, Search, ShieldCheck, X } from "lucide-react";
 import { db } from "./firebase";
-import { CounterpartyView, PaymentsView, PortfolioView, ReportsView } from "./PortfolioReports";
+import { CounterpartyView, PaymentsView, ReportsView } from "./PortfolioReports";
+import { ProjectBrowser } from "./ProjectBrowser";
 import { type ComplianceDocument } from "./ComplianceDocuments";
 import { ClaimSubmissionView } from "./ClaimSubmissionView";
 import type { AppRole } from "./auth/AuthContext";
@@ -82,7 +83,7 @@ function VariationModal({ projects, session, onClose, onSave }: { projects: Proj
   return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="modal-card"><div className="modal-header"><div><div className="section-kicker">VARIATION REGISTER</div><h2>Submit a variation</h2><p>It starts as awaiting approval. The admin can update its status.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div><form className="modal-form workspace-form" onSubmit={submit}><label>Project<select required value={projectId} onChange={(event) => setProjectId(event.target.value)}>{projects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label><label>Description<input required maxLength={200} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Describe the requested change" /></label><label>Variation value (ex GST)<input required type="number" min="0" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} /></label><label>Date submitted<input type="date" required value={date} onChange={(event) => setDate(event.target.value)} /></label>{error && <div className="form-message error-message">{error}</div>}<div className="modal-actions"><div className="modal-actions-right"><button type="button" className="outline-button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={busy}>{busy ? "Saving…" : session.role === "admin" ? "Add variation" : "Submit variation"}</button></div></div></form></div></div>;
 }
 
-export function ClaimsPage({ session, openCreate = 0, onCreateHandled, view = "register", onProjectChange }: { session: WorkspaceSession; openCreate?: number; onCreateHandled?: () => void; view?: "register" | "portfolio" | "reports" | "directory" | "payments"; onProjectChange?: (project: ProjectRecord | null) => void }) {
+export function ClaimsPage({ session, openCreate = 0, onCreateHandled, view = "register", onProjectChange, onContractChange, onAddProject }: { session: WorkspaceSession; openCreate?: number; onCreateHandled?: () => void; view?: "register" | "portfolio" | "reports" | "directory" | "payments"; onProjectChange?: (project: ProjectRecord | null) => void; onContractChange?: (open: boolean) => void; onAddProject?: () => void }) {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [claims, setClaims] = useState<ClaimRecord[]>([]);
   const [variations, setVariations] = useState<VariationRecord[]>([]);
@@ -94,6 +95,7 @@ export function ClaimsPage({ session, openCreate = 0, onCreateHandled, view = "r
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
   const [creating, setCreating] = useState(false);
+  const [createProjectId, setCreateProjectId] = useState("");
   const [selected, setSelected] = useState<ClaimRecord | null>(null);
   const refreshDocuments = useCallback(async () => {
     try {
@@ -169,13 +171,19 @@ export function ClaimsPage({ session, openCreate = 0, onCreateHandled, view = "r
     variations={variations.filter((item) => item.projectId === submission.projectId)} history={claims.filter((item) => item.projectId === submission.projectId).sort(claimSort)}
     documents={complianceDocuments} documentError={documentError} onDocumentsAdded={refreshDocuments} onClose={() => setSubmission(null)}
     onEdit={() => { setSelected(submission); setSubmission(null); }} onSelect={openSubmission}
-    onComments={async (patch) => { await saveClaim(submission, patch, "Claim comments saved."); setSubmission({ ...submission, ...patch }); }} />;
+    authorName={session.displayName}
+    onComments={async (patch) => {
+      await updateDoc(doc(db, "claims", submission.id), { ...patch, updatedAt: serverTimestamp() });
+      setClaims(current => current.map(item => item.id === submission.id ? { ...item, ...patch } : item));
+      setSubmission(current => current?.id === submission.id ? { ...current, ...patch } : current);
+      setNotice("Supporting information saved.");
+    }} />;
   if (view !== "register") return <>
-    {loading ? <div className="content-wrap"><div className="spinner spinner-small" /> Loading workspace…</div> : view === "portfolio" ? <PortfolioView projects={projects} claims={claims} variations={variations} documents={complianceDocuments} onDocumentsAdded={refreshDocuments} documentError={documentError} onClaim={openSubmission} onCreate={() => setCreating(true)} onProjectChange={onProjectChange} preferenceKey={`claims-portfolio-${session.user.uid}`} /> : view === "directory" ? <CounterpartyView projects={projects} /> : view === "payments" ? <PaymentsView projects={projects} claims={claims} /> : <ReportsView projects={projects} claims={claims} variations={variations} documents={complianceDocuments} documentError={documentError} />}
+    {loading ? <div className="content-wrap"><div className="spinner spinner-small" /> Loading workspace…</div> : view === "portfolio" ? <ProjectBrowser projects={projects} claims={claims} variations={variations} documents={complianceDocuments} onDocumentsAdded={refreshDocuments} documentError={documentError} onClaim={openSubmission} onCreate={(id) => { setCreateProjectId(id || ""); setCreating(true); }} onEditClaim={setSelected} onAddProject={session.role === "admin" ? onAddProject : undefined} onContractChange={onContractChange} onProjectChange={onProjectChange} preferenceKey={`claims-portfolio-${session.user.uid}`} /> : view === "directory" ? <CounterpartyView projects={projects} /> : view === "payments" ? <PaymentsView projects={projects} claims={claims} /> : <ReportsView projects={projects} claims={claims} variations={variations} documents={complianceDocuments} documentError={documentError} />}
     {submissionView}
     {error && <div className="form-message error-message">{error}</div>}
     {notice && <div className="workspace-notice">{notice}<button onClick={() => setNotice("")} aria-label="Dismiss"><X size={15} /></button></div>}
-    {creating && <NewClaimModal projects={projects} claims={claims} onClose={() => setCreating(false)} onCreate={createClaim} />}
+    {creating && <NewClaimModal projects={projects} claims={claims} initialProjectId={createProjectId} onClose={() => { setCreating(false); setCreateProjectId(""); }} onCreate={createClaim} />}
     {selected && projects.find((project) => project.id === selected.projectId) && <ClaimEditor key={selected.id + selected.status} claim={selected} project={projects.find((project) => project.id === selected.projectId)!} variations={variations.filter((item) => item.projectId === selected.projectId)} session={session} onClose={() => setSelected(null)} onSave={saveClaim} onReopen={(claim) => updateStatus(claim, "draft")} onAssess={assessClaim} />}
   </>;
   return <div className="content-wrap workspace-page"><div className="welcome-row workspace-heading"><div><div className="eyebrow">WORKSPACE <span className="eyebrow-dot" /> CLAIM REGISTER</div><h1>Progress claims<span className="wave">.</span></h1><p className="lede">Line by line claim values, retention, GST and assessment history.</p></div><button className="primary-button" onClick={() => setCreating(true)} disabled={!projects.length}><Plus size={16} /> New claim</button></div>
@@ -190,13 +198,13 @@ export function ClaimsPage({ session, openCreate = 0, onCreateHandled, view = "r
     }) : <tr><td className="empty-cell" colSpan={6}>{projects.length ? "No claims yet. Create a draft from a project to begin." : "Add a project and its contract lines before starting a claim."}</td></tr>}</tbody></table></div><div className="table-footer"><span>Drafts can be edited. Submitted claims lock until an administrator reopens them.</span><span><i className="live-dot" /> Firestore</span></div></section>
     <div className="workspace-help"><ShieldCheck size={15} /><span>Calculations use cumulative contract progress, approved variations, explicitly selected unapproved variations, retention and the project GST rate.</span></div>
     {submissionView}
-    {creating && <NewClaimModal projects={projects} claims={claims} onClose={() => setCreating(false)} onCreate={createClaim} />}
+    {creating && <NewClaimModal projects={projects} claims={claims} initialProjectId={createProjectId} onClose={() => { setCreating(false); setCreateProjectId(""); }} onCreate={createClaim} />}
     {selected && projects.find((project) => project.id === selected.projectId) && <ClaimEditor key={selected.id + selected.status} claim={selected} project={projects.find((project) => project.id === selected.projectId)!} variations={variations.filter((item) => item.projectId === selected.projectId)} session={session} onClose={() => setSelected(null)} onSave={saveClaim} onReopen={(claim) => updateStatus(claim, "draft")} onAssess={assessClaim} />}
   </div>;
 }
 
-function NewClaimModal({ projects, claims, onClose, onCreate }: { projects: ProjectRecord[]; claims: ClaimRecord[]; onClose: () => void; onCreate: (project: ProjectRecord, start: string, end: string) => Promise<void> }) {
-  const [projectId, setProjectId] = useState(projects[0]?.id || "");
+function NewClaimModal({ projects, claims, initialProjectId, onClose, onCreate }: { initialProjectId?: string; projects: ProjectRecord[]; claims: ClaimRecord[]; onClose: () => void; onCreate: (project: ProjectRecord, start: string, end: string) => Promise<void> }) {
+  const [projectId, setProjectId] = useState(initialProjectId || projects[0]?.id || "");
   const [start, setStart] = useState(today());
   const [end, setEnd] = useState(today());
   const [busy, setBusy] = useState(false);

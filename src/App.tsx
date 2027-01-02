@@ -93,6 +93,7 @@ export function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [projectCrumb, setProjectCrumb] = useState<ProjectRecord | null>(null);
+  const [contractCrumb, setContractCrumb] = useState(false);
   const [portfolioKey, setPortfolioKey] = useState(0);
   useEffect(() => { if (section !== "portfolio") setProjectCrumb(null); }, [section]);
   const goPortfolio = () => { setSection("portfolio"); setProjectCrumb(null); setPortfolioKey((key) => key + 1); setMenuOpen(false); };
@@ -126,7 +127,7 @@ export function App() {
           </div>
         </div>
       </header>
-      <div className="reference-crumb"><div><button onClick={goPortfolio}>My Projects</button>{section === "portfolio" ? projectCrumb && <><span>›</span><button onClick={goPortfolio}>{projectCrumb.name}</button><span>›</span><strong>{projectCrumb.packageName || "Contract"}</strong></> : <><span>›</span><strong>{sectionTitle(section)}</strong></>}</div></div>
+      <div className="reference-crumb"><div><button onClick={goPortfolio}>My Projects</button>{section === "portfolio" ? projectCrumb && <><span>›</span><strong>{projectCrumb.name}</strong><span>›</span><strong>{contractCrumb ? projectCrumb.packageName || "Contract" : "All Contracts"}</strong></> : <><span>›</span><strong>{sectionTitle(section)}</strong></>}</div></div>
       <main className="main-area">
         {helpOpen && <div className="business-modal-backdrop"><section className="business-modal"><div className="compliance-heading"><strong>Workspace help</strong><button className="business-icon" onClick={() => setHelpOpen(false)} aria-label="Close help"><X size={17} /></button></div><p>Open My Projects to browse contracts and claims. Use the top navigation for reports, counterparties and payments. The account menu contains the project and variation registers.</p></section></div>}
         {section === "overview" && <Overview session={session} onPeople={() => setSection("people")} onCreate={openCreate} />}
@@ -134,7 +135,7 @@ export function App() {
         {section === "people" && session.role !== "admin" && <Overview session={session} onPeople={() => setSection("overview")} onCreate={openCreate} />}
         {section === "projects" && <ProjectsPage session={session} openCreate={createIntent?.section === "projects" ? createIntent.nonce : 0} onCreateHandled={() => setCreateIntent(null)} />}
         {section === "claims" && <ClaimsPage session={session} openCreate={createIntent?.section === "claims" ? createIntent.nonce : 0} onCreateHandled={() => setCreateIntent(null)} />}
-        {section === "portfolio" && <ClaimsPage key={portfolioKey} session={session} view="portfolio" onProjectChange={setProjectCrumb} />}
+        {section === "portfolio" && <ClaimsPage key={portfolioKey} session={session} view="portfolio" onProjectChange={setProjectCrumb} onContractChange={setContractCrumb} onAddProject={() => openCreate("projects")} />}
         {section === "reports" && <ClaimsPage session={session} view="reports" />}
         {section === "directory" && <ClaimsPage session={session} view="directory" />}
         {section === "payments" && <ClaimsPage session={session} view="payments" />}

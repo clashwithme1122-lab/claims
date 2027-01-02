@@ -77,6 +77,7 @@ export type ClaimAssessment = {
 };
 
 export type ClaimAttachmentNames = { contract: string[]; claim: string[]; variation: string[] };
+export type LineSupportingEntry = { text: string; authorName: string; createdAt: string; attachment?: { name: string; url: string } };
 
 export type AssessmentCalculation = {
   grossCumulative: number;
@@ -153,6 +154,7 @@ export type ClaimRecord = {
   amountPaid?: number;
   attachmentNames?: string[];
   attachmentNamesByGroup?: ClaimAttachmentNames;
+  lineSupportingInformation?: Record<string, LineSupportingEntry[]>;
   builderInvoiceDate?: string;
   builderVendorReference?: string;
   builderAgreementNumber?: string;

@@ -1,14 +1,16 @@
 import { useState } from "react";
-import { ChevronDown, ChevronRight, History, MessageSquareText, MoreHorizontal, Pencil, Printer, Filter, SquareMinus, SquarePlus, X } from "lucide-react";
+import { ChevronDown, ChevronRight, History, MessageSquareText, MoreHorizontal, Pencil, Printer, Filter, SquareMinus, SquarePlus, X, MessagesSquare } from "lucide-react";
 import { ComplianceDocuments, type ComplianceDocument } from "./ComplianceDocuments";
 import { ClaimPdfPreview } from "./ClaimPdf";
 import { calculateAssessment, calculateClaim, formatAud, variationClaimValue, type ClaimRecord, type ProjectRecord, type VariationRecord } from "./claim-model";
+import { LineSupportingInformation } from "./LineSupportingInformation";
 
 type Props = {
   claim: ClaimRecord; project: ProjectRecord; variations: VariationRecord[]; history: ClaimRecord[];
   documents: ComplianceDocument[]; documentError: string; onDocumentsAdded: () => Promise<void>;
   onClose: () => void; onEdit: () => void; onSelect: (claim: ClaimRecord) => void;
   onComments: (patch: Partial<ClaimRecord>) => Promise<void>;
+  authorName: string;
 };
 const dateLabel = (value?: string) => {
   if (!value) return "—";
@@ -17,7 +19,7 @@ const dateLabel = (value?: string) => {
 };
 const percent = (value: number) => `${Number(value || 0).toFixed(2)}%`;
 
-export function ClaimSubmissionView({ claim, project, variations, history, documents, documentError, onDocumentsAdded, onClose, onEdit, onSelect, onComments }: Props) {
+export function ClaimSubmissionView({ claim, project, variations, history, documents, documentError, onDocumentsAdded, onClose, onEdit, onSelect, onComments, authorName }: Props) {
   const [tab, setTab] = useState<"claim" | "compliance" | "retention" | "comments" | "history">("claim");
   const [reason, setReason] = useState<{ label: string; from: number; to: number; prior: number; complete: number; text: string } | null>(null);
   const [menu, setMenu] = useState(false);
@@ -30,6 +32,8 @@ export function ClaimSubmissionView({ claim, project, variations, history, docum
   const [respondent, setRespondent] = useState(claim.respondentComments || "");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [supporting, setSupporting] = useState<{ id: string; ref: string; description: string } | null>(null);
+  const [variationSearch, setVariationSearch] = useState("");
   const calc = calculateClaim(project, claim, variations);
   const assessment = claim.status === "assessed" ? calculateAssessment(project, claim) : null;
   const previous = assessment?.previousGrossApproved ?? (Number(claim.previousCertifiedAmount || 0) + Number(claim.previousRetentionWithheld || 0) - Number(claim.previousRetentionReleased || 0));
@@ -65,6 +69,14 @@ export function ClaimSubmissionView({ claim, project, variations, history, docum
   };
   const sectionHeading = (label: string, open: boolean, toggle: () => void) => <button className="ref-section-heading" onClick={toggle} aria-expanded={open}>{open ? <SquareMinus size={21} /> : <SquarePlus size={21} />}{label}</button>;
   const progressBar = (value: number, tone = "green") => <span className={`ref-track ${tone}`}><i style={{ width: `${Math.max(0, Math.min(100, value))}%` }} /></span>;
+  const lineActions = (line: { id: string; ref: string; description: string; value: number; prior: number; claimed: number; assessed: number | null; reason: string }, isContract: boolean) => {
+    const factor = isContract ? line.value / 100 : 1;
+    const hasInfo = Boolean(claim.lineSupportingInformation?.[line.id]?.length);
+    return <div className="ref-line-actions">
+      <button className={`ref-comment-button ${hasInfo ? "has-info" : ""}`} title="Supporting information" aria-label={`Supporting information for ${line.ref}`} onClick={() => setSupporting(line)}><MessagesSquare size={18} /></button>
+      <button className="ref-comment-button" title={assessment ? "Adjustment details" : "Edit claim"} aria-label={assessment ? `Adjustment details for ${line.ref}` : `Edit claim line ${line.ref}`} onClick={() => assessment && line.assessed !== null ? setReason({ label: `${line.ref} ${line.description}`, from: line.claimed * factor, to: line.assessed * factor, prior: line.prior * factor, complete: line.value, text: line.reason }) : onEdit()}><Pencil size={17} /></button>
+    </div>;
+  };
   return <div className="ref-claim-page" role="dialog" aria-label="Claim submission">
     <div className="reference-crumb ref-claim-crumb"><div><button onClick={onClose}>My Projects</button><span>›</span><button onClick={onClose}>{project.name}</button><span>›</span><button onClick={onClose}>{project.packageName || "Contract"}</button><span>›</span><strong>Claim #{claim.claimNumber}</strong></div></div>
     <div className="ref-claim-container">
@@ -90,12 +102,12 @@ export function ClaimSubmissionView({ claim, project, variations, history, docum
         {tab === "claim" && <div className="ref-claim-body">
           <div className="ref-data-section">{sectionHeading("Original Contract Works", worksOpen, () => setWorksOpen(!worksOpen))}
             {worksOpen && <div className="ref-table-scroll"><table className="ref-claim-table"><thead><tr><th>Ref</th><th>Description</th><th>When complete</th><th>Prev. approved</th><th>Progress of work</th><th>Claimed to date</th><th>Approved to date</th><th /></tr></thead>
-              <tbody>{lines.map((line) => <tr key={line.id}><td>{line.ref}</td><td>{line.description}</td><td>{formatAud(line.value)}</td><td>{formatAud(line.value * line.prior / 100)}</td><td><div className="ref-progress-cell">{progressBar(line.claimed)}<span>{percent(line.claimed)}</span></div></td><td>{formatAud(line.value * line.claimed / 100)}</td><td>{line.assessed === null ? "—" : <>{percent(line.assessed)}<small>{formatAud(line.value * line.assessed / 100)}</small></>}</td><td>{line.assessed !== null && (line.assessed !== line.claimed || line.reason) && <button className="ref-comment-button" title="Adjustment reason" aria-label="Adjustment reason" onClick={() => setReason({ label: `${line.ref} ${line.description}`, from: line.value * line.claimed / 100, to: line.value * line.assessed! / 100, prior: line.value * line.prior / 100, complete: line.value, text: line.reason })}><MessageSquareText size={18} /></button>}</td></tr>)}
+              <tbody>{lines.map((line) => <tr key={line.id}><td>{line.ref}</td><td>{line.description}</td><td>{formatAud(line.value)}</td><td>{formatAud(line.value * line.prior / 100)}</td><td><div className="ref-progress-cell">{progressBar(line.claimed)}<span>{percent(line.claimed)}</span></div></td><td>{formatAud(line.value * line.claimed / 100)}</td><td>{line.assessed === null ? "—" : <>{percent(line.assessed)}<small>{formatAud(line.value * line.assessed / 100)}</small></>}</td><td>{lineActions(line, true)}</td></tr>)}
                 {lines.length > 0 && <tr className="ref-total-row"><td colSpan={2}>Total</td><td>{formatAud(lines.reduce((s, l) => s + l.value, 0))}</td><td>{formatAud(lines.reduce((s, l) => s + l.value * l.prior / 100, 0))}</td><td /><td>{formatAud(lines.reduce((s, l) => s + l.value * l.claimed / 100, 0))}</td><td>{assessment ? formatAud(lines.reduce((s, l) => s + l.value * (l.assessed || 0) / 100, 0)) : "—"}</td><td /></tr>}
               </tbody></table></div>}
           </div>
-          <div className="ref-data-section">{sectionHeading("Variations", variationsOpen, () => setVariationsOpen(!variationsOpen))}
-            {variationsOpen && (variationRows.length ? <div className="ref-table-scroll"><table className="ref-claim-table"><thead><tr><th>Ref</th><th>Description</th><th>When complete</th><th>Prev. approved</th><th>Progress of work</th><th>Claimed to date</th><th>Approved to date</th><th /></tr></thead><tbody>{variationRows.map((line) => <tr key={line.id}><td>{line.ref}</td><td>{line.description}</td><td>{formatAud(line.value)}</td><td>{formatAud(line.prior)}</td><td><div className="ref-progress-cell">{progressBar(line.value ? line.claimed / line.value * 100 : 0)}<span>{percent(line.value ? line.claimed / line.value * 100 : 0)}</span></div></td><td>{formatAud(line.claimed)}</td><td>{line.assessed === null ? "—" : formatAud(line.assessed)}</td><td>{line.assessed !== null && (line.assessed !== line.claimed || line.reason) && <button className="ref-comment-button" title="Adjustment reason" aria-label="Adjustment reason" onClick={() => setReason({ label: `${line.ref} ${line.description}`, from: line.claimed, to: line.assessed!, prior: line.prior, complete: line.value, text: line.reason })}><MessageSquareText size={18} /></button>}</td></tr>)}</tbody></table></div> : <p className="ref-empty">Variations</p>)}
+          <div className="ref-data-section"><div className="ref-section-toolbar">{sectionHeading("Variations", variationsOpen, () => setVariationsOpen(!variationsOpen))}<input aria-label="Search variations" placeholder="Search variations..." value={variationSearch} onChange={e => setVariationSearch(e.target.value)} /></div>
+            {variationsOpen && (variationRows.length ? <div className="ref-table-scroll"><table className="ref-claim-table"><thead><tr><th>Ref</th><th>Description</th><th>When complete</th><th>Prev. approved</th><th>Progress of work</th><th>Claimed to date</th><th>Approved to date</th><th /></tr></thead><tbody>{variationRows.filter(line => `${line.ref} ${line.description}`.toLowerCase().includes(variationSearch.toLowerCase())).map((line) => <tr key={line.id}><td>{line.ref}</td><td>{line.description}</td><td>{formatAud(line.value)}</td><td>{formatAud(line.prior)}</td><td><div className="ref-progress-cell">{progressBar(line.value ? line.claimed / line.value * 100 : 0)}<span>{percent(line.value ? line.claimed / line.value * 100 : 0)}</span></div></td><td>{formatAud(line.claimed)}</td><td>{line.assessed === null ? "—" : formatAud(line.assessed)}</td><td>{lineActions(line, false)}</td></tr>)}</tbody></table></div> : <p className="ref-empty">Variations</p>)}
           </div>
           <div className="ref-claim-total"><strong>Total this Claim:</strong><b>{formatAud(assessment?.approvedAmount ?? calc.grossCumulative - previous)}</b></div>
         </div>}
@@ -115,6 +127,8 @@ export function ClaimSubmissionView({ claim, project, variations, history, docum
       <table className="ref-claim-table"><thead><tr><th /><th>From</th><th>To</th><th>Difference</th></tr></thead><tbody><tr><td>When complete</td><td>{formatAud(reason.complete)}</td><td>{formatAud(reason.complete)}</td><td>{formatAud(0)}</td></tr><tr><td>This Claim</td><td>{formatAud(reason.from - reason.prior)}</td><td>{formatAud(reason.to - reason.prior)}</td><td>{formatAud(reason.to - reason.from)}</td></tr><tr><td>Total approved</td><td>{formatAud(reason.from)}</td><td>{formatAud(reason.to)}</td><td>{formatAud(reason.to - reason.from)}</td></tr><tr><td>Status</td><td><i className="ref-status-dot pending" /> PENDING</td><td><i className="ref-status-dot approved" /> APPROVED</td><td /></tr></tbody></table>
       <div className="ref-reason-fields"><label>Modification reason<select disabled value="Other"><option>Other</option></select></label><label>Explanation<textarea readOnly value={reason.text || "No explanation recorded."} /></label></div>
     </section></div>}
-    {pdf && <ClaimPdfPreview claim={claim} project={project} variations={variations} onClose={() => setPdf(false)} />}
+    {supporting && <LineSupportingInformation key={supporting.id} refNumber={supporting.ref} description={supporting.description} claimNumber={claim.claimNumber}
+      entries={claim.lineSupportingInformation?.[supporting.id] || []} authorName={authorName} onClose={() => setSupporting(null)}
+      onSave={entries => onComments({ lineSupportingInformation: { ...claim.lineSupportingInformation, [supporting.id]: entries } })} />}    {pdf && <ClaimPdfPreview claim={claim} project={project} variations={variations} onClose={() => setPdf(false)} />}
   </div>;
 }
