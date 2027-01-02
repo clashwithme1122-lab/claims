@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { arrayUnion, collection, doc, getDocs, runTransaction, serverTimestamp, updateDoc, where, query } from "firebase/firestore";
 import { ArrowRight, Check, ClipboardCheck, FileText, Plus, Search, ShieldCheck, X } from "lucide-react";
 import { db } from "./firebase";
-import { CounterpartyView, PaymentsView, ReportsView } from "./PortfolioReports";
+import { CounterpartyView, PaymentsView, ReportsView, TodosView } from "./PortfolioReports";
 import { ProjectBrowser } from "./ProjectBrowser";
 import { type ComplianceDocument } from "./ComplianceDocuments";
 import { ClaimSubmissionView } from "./ClaimSubmissionView";
@@ -83,7 +83,7 @@ function VariationModal({ projects, session, onClose, onSave }: { projects: Proj
   return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="modal-card"><div className="modal-header"><div><div className="section-kicker">VARIATION REGISTER</div><h2>Submit a variation</h2><p>It starts as awaiting approval. The admin can update its status.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div><form className="modal-form workspace-form" onSubmit={submit}><label>Project<select required value={projectId} onChange={(event) => setProjectId(event.target.value)}>{projects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label><label>Description<input required maxLength={200} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Describe the requested change" /></label><label>Variation value (ex GST)<input required type="number" min="0" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} /></label><label>Date submitted<input type="date" required value={date} onChange={(event) => setDate(event.target.value)} /></label>{error && <div className="form-message error-message">{error}</div>}<div className="modal-actions"><div className="modal-actions-right"><button type="button" className="outline-button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={busy}>{busy ? "Saving…" : session.role === "admin" ? "Add variation" : "Submit variation"}</button></div></div></form></div></div>;
 }
 
-export function ClaimsPage({ session, openCreate = 0, onCreateHandled, view = "register", onProjectChange, onContractChange, onAddProject }: { session: WorkspaceSession; openCreate?: number; onCreateHandled?: () => void; view?: "register" | "portfolio" | "reports" | "directory" | "payments"; onProjectChange?: (project: ProjectRecord | null) => void; onContractChange?: (open: boolean) => void; onAddProject?: () => void }) {
+export function ClaimsPage({ session, openCreate = 0, onCreateHandled, view = "register", onProjectChange, onContractChange, onAddProject, onOpenVariations, onOpenDocuments }: { session: WorkspaceSession; openCreate?: number; onCreateHandled?: () => void; view?: "register" | "portfolio" | "reports" | "directory" | "payments" | "todos"; onProjectChange?: (project: ProjectRecord | null) => void; onContractChange?: (open: boolean) => void; onAddProject?: () => void; onOpenVariations?: () => void; onOpenDocuments?: () => void }) {
   const [projects, setProjects] = useState<ProjectRecord[]>([]);
   const [claims, setClaims] = useState<ClaimRecord[]>([]);
   const [variations, setVariations] = useState<VariationRecord[]>([]);
@@ -107,7 +107,7 @@ export function ClaimsPage({ session, openCreate = 0, onCreateHandled, view = "r
       setDocumentError("Compliance documents could not be loaded. Refresh the page to try again.");
     }
   }, [session.role, session.user.uid]);
-  useEffect(() => { if (view === "portfolio" || view === "reports") void refreshDocuments(); }, [view, refreshDocuments]);
+  useEffect(() => { if (view === "portfolio" || view === "reports" || view === "todos") void refreshDocuments(); }, [view, refreshDocuments]);
   const refresh = useCallback(async () => {
     setLoading(true); setError("");
     try {
@@ -179,7 +179,7 @@ export function ClaimsPage({ session, openCreate = 0, onCreateHandled, view = "r
       setNotice("Supporting information saved.");
     }} />;
   if (view !== "register") return <>
-    {loading ? <div className="content-wrap"><div className="spinner spinner-small" /> Loading workspace…</div> : view === "portfolio" ? <ProjectBrowser projects={projects} claims={claims} variations={variations} documents={complianceDocuments} onDocumentsAdded={refreshDocuments} documentError={documentError} onClaim={openSubmission} onCreate={(id) => { setCreateProjectId(id || ""); setCreating(true); }} onEditClaim={setSelected} onAddProject={session.role === "admin" ? onAddProject : undefined} onContractChange={onContractChange} onProjectChange={onProjectChange} preferenceKey={`claims-portfolio-${session.user.uid}`} /> : view === "directory" ? <CounterpartyView projects={projects} /> : view === "payments" ? <PaymentsView projects={projects} claims={claims} /> : <ReportsView projects={projects} claims={claims} variations={variations} documents={complianceDocuments} documentError={documentError} />}
+    {loading ? <div className="content-wrap"><div className="spinner spinner-small" /> Loading workspace…</div> : view === "portfolio" ? <ProjectBrowser projects={projects} claims={claims} variations={variations} documents={complianceDocuments} onDocumentsAdded={refreshDocuments} documentError={documentError} onClaim={openSubmission} onCreate={(id) => { setCreateProjectId(id || ""); setCreating(true); }} onEditClaim={setSelected} onAddProject={session.role === "admin" ? onAddProject : undefined} onContractChange={onContractChange} onProjectChange={onProjectChange} preferenceKey={`claims-portfolio-${session.user.uid}`} /> : view === "directory" ? <CounterpartyView projects={projects} /> : view === "payments" ? <PaymentsView projects={projects} claims={claims} /> : view === "todos" ? <TodosView projects={projects} claims={claims} variations={variations} documents={complianceDocuments} onClaim={openSubmission} onVariations={onOpenVariations || (() => undefined)} onDocuments={onOpenDocuments || (() => undefined)} /> : <ReportsView projects={projects} claims={claims} variations={variations} documents={complianceDocuments} documentError={documentError} />}
     {submissionView}
     {error && <div className="form-message error-message">{error}</div>}
     {notice && <div className="workspace-notice">{notice}<button onClick={() => setNotice("")} aria-label="Dismiss"><X size={15} /></button></div>}

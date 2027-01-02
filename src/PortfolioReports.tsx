@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import "./business.css";
 import { ComplianceDocuments, type ComplianceDocument } from "./ComplianceDocuments";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, BarChart3, BriefcaseBusiness, FolderOpen, Star, Building2, Mail, Phone } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, BarChart3, BriefcaseBusiness, FolderOpen, Star, Building2, Mail, Phone, ClipboardCheck, Clock3, CircleAlert, FileText } from "lucide-react";
 import { calculateAssessment, calculateClaim, formatAud, variationClaimValue, variationStatusLabels, type ClaimRecord, type ProjectRecord, type VariationRecord } from "./claim-model";
 
 type Records = { projects: ProjectRecord[]; claims: ClaimRecord[]; variations: VariationRecord[] };
@@ -122,6 +122,31 @@ export function PaymentsView({ projects, claims }: Pick<Records, "projects" | "c
   </div>;
 }
 
+type TodoItem = { key: string; title: string; detail: string; date: string; tone: "urgent" | "waiting" | "draft"; action: string; run: () => void };
+export function TodosView({ projects, claims, variations, documents, onClaim, onVariations, onDocuments }: Records & { documents: ComplianceDocument[]; onClaim: (claim: ClaimRecord) => void; onVariations: () => void; onDocuments: () => void }) {
+  const items: TodoItem[] = [];
+  for (const claim of claims) {
+    if (claim.status === "draft") items.push({ key: `claim-draft-${claim.id}`, title: `Finish draft claim PC-${String(claim.claimNumber).padStart(3, "0")}`, detail: `${claim.projectName} · period ending ${dateText(claim.periodEnd)}`, date: claim.periodEnd || "", tone: "draft", action: "Open claim", run: () => onClaim(claim) });
+    if (claim.status === "submitted") items.push({ key: `claim-review-${claim.id}`, title: `Assess submitted claim PC-${String(claim.claimNumber).padStart(3, "0")}`, detail: `${claim.projectName} · period ending ${dateText(claim.periodEnd)}`, date: claim.periodEnd || "", tone: "waiting", action: "Open claim", run: () => onClaim(claim) });
+  }
+  for (const variation of variations) {
+    const days = ageDays(variation.submittedDate || "");
+    if (variation.status === "submitted" && days >= 21) items.push({ key: `variation-${variation.id}`, title: `Variation awaiting decision for ${days} days`, detail: `${variation.projectName} · VO-${variation.number} · ${variation.description}`, date: variation.submittedDate || "", tone: "urgent", action: "Open variations", run: onVariations });
+  }
+  for (const document of documents) {
+    const remaining = document.expiryDate ? daysUntil(document.expiryDate) : null;
+    if (remaining !== null && remaining <= 30) items.push({ key: `document-${document.id}`, title: remaining < 0 ? `${document.category} has expired` : remaining === 0 ? `${document.category} expires today` : `${document.category} expires in ${remaining} days`, detail: `${projects.find((project) => project.id === document.projectId)?.name || "Project"} · ${document.fileName}`, date: document.expiryDate || "", tone: remaining < 0 ? "urgent" : "waiting", action: "Open documents", run: onDocuments });
+  }
+  items.sort((a, b) => ({ urgent: 0, waiting: 1, draft: 2 }[a.tone] - { urgent: 0, waiting: 1, draft: 2 }[b.tone]) || a.date.localeCompare(b.date));
+  const urgent = items.filter((item) => item.tone === "urgent").length;
+  return <div className="content-wrap business-page">
+    <div className="business-heading"><div><div className="business-kicker">WORKSPACE / ACTIONS</div><h1>To-do’s</h1><p>Claims, variations and compliance items that need attention.</p></div></div>
+    <div className="business-stats"><Stat label="Open items" value={String(items.length)} /><Stat label="Urgent" value={String(urgent)} /><Stat label="Claims" value={String(items.filter((item) => item.key.startsWith("claim-")).length)} /><Stat label="Compliance alerts" value={String(items.filter((item) => item.key.startsWith("document-")).length)} /></div>
+    <section className="business-panel todo-panel">{items.length ? items.map((item) => <article className={`todo-item todo-${item.tone}`} key={item.key}><span className="todo-icon">{item.tone === "urgent" ? <CircleAlert size={18} /> : item.tone === "draft" ? <FileText size={18} /> : <Clock3 size={18} />}</span><div className="todo-copy"><strong>{item.title}</strong><span>{item.detail}</span></div><span className="todo-date">{item.date ? dateText(item.date) : ""}</span><button className="text-link" onClick={item.run}>{item.action}<ArrowRight size={14} /></button></article>) : <div className="business-empty"><ClipboardCheck size={24} /><p>Everything is up to date. No open items need attention.</p></div>}</section>
+    <p className="business-note">Items are derived from current workspace records. Variation reminders use the existing 21-day threshold; compliance reminders appear within 30 days of expiry.</p>
+  </div>;
+}
+
 type ReportKind = "contracts" | "claims" | "variations" | "compliance" | "retention" | "aging";
 const reportLabels: Record<ReportKind, string> = { contracts: "Contract summary", claims: "Claims", variations: "Variations", compliance: "Compliance", retention: "Retention", aging: "Claim aging" };
 type ReportRow = { projectId: string; project: string; reference: string; description: string; status: string; date: string; value: number };
@@ -129,6 +154,23 @@ function ageDays(date: string) {
   const value = Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
   const now = Date.now();
   return Number.isFinite(value) ? Math.max(0, Math.floor((now - value) / 86400000)) : 0;
+}
+function daysUntil(date: string) {
+  const [year, month, day] = date.slice(0, 10).split("-").map(Number);
+  if (!year || !month || !day) return null;
+  const dateDay = Date.UTC(year, month - 1, day) / 86400000;
+  const now = new Date();
+  return Math.round(dateDay - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+}
+function expiryStatus(date: string) {
+  if (!date) return "No expiry";
+  const [year, month, day] = date.slice(0, 10).split("-").map(Number);
+  if (!year || !month || !day) return "Date not set";
+  const expiryDay = Date.UTC(year, month - 1, day) / 86400000;
+  const now = new Date();
+  const todayDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000;
+  const days = Math.round(expiryDay - todayDay);
+  return days < 0 ? "Expired" : days <= 30 ? `Expiring in ${days} days` : "Current";
 }
 function exportCsv(rows: ReportRow[], kind: ReportKind) {
   const csvCell = (value: string | number) => {
@@ -151,16 +193,28 @@ export function ReportsView({ projects, claims, variations, documents, documentE
   const allRows = useMemo<ReportRow[]>(() => {
     if (kind === "contracts") return projects.map((p) => ({ projectId: p.id, project: p.name, reference: p.contractNumber || p.code, description: p.packageName || "Original contract", status: p.active === false ? "Archived" : "Active", date: p.startDate || "", value: p.originalContractValue || 0 }));
     if (kind === "variations") return variations.map((v) => ({ projectId: v.projectId, project: v.projectName, reference: `VO-${v.number}`, description: v.description, status: variationStatusLabels[v.status], date: v.submittedDate || "", value: variationClaimValue(v) }));
-    if (kind === "compliance") return documents.map((d) => ({ projectId: d.projectId, project: projects.find((p) => p.id === d.projectId)?.name || "Unknown project", reference: d.fileName, description: d.category, status: !d.expiryDate ? "No expiry" : d.expiryDate < new Date().toISOString().slice(0, 10) ? "Expired" : "Current", date: d.expiryDate || "", value: 1 }));
+    if (kind === "compliance") return documents.map((d) => ({ projectId: d.projectId, project: projects.find((p) => p.id === d.projectId)?.name || "Unknown project", reference: d.fileName, description: d.category, status: expiryStatus(d.expiryDate || ""), date: d.expiryDate || "", value: 1 }));
+    if (kind === "retention") {
+      const latestByProject = new Map<string, ClaimRecord>();
+      for (const claim of claims) {
+        const current = latestByProject.get(claim.projectId);
+        if (!current || claim.claimNumber > current.claimNumber) latestByProject.set(claim.projectId, claim);
+      }
+      return [...latestByProject.values()].flatMap((claim) => {
+        const project = projects.find((item) => item.id === claim.projectId);
+        if (!project) return [];
+        const relatedVariations = variations.filter((item) => item.projectId === project.id);
+        const calc = calculateClaim(project, claim, relatedVariations);
+        const assessed = claim.status === "assessed" ? calculateAssessment(project, claim) : null;
+        const withheld = assessed?.retentionWithheld ?? calc.retentionWithheld;
+        const released = assessed?.retentionReleased ?? calc.retentionReleased;
+        return [{ projectId: claim.projectId, project: claim.projectName, reference: `PC-${String(claim.claimNumber).padStart(3, "0")}`, description: "Outstanding retention at latest claim", status: claim.status, date: claim.periodEnd || "", value: Math.max(0, withheld - released) }];
+      });
+    }
     return claims.flatMap((c) => {
       const p = projects.find((item) => item.id === c.projectId);
       if (!p) return [];
       const ref = `PC-${String(c.claimNumber).padStart(3, "0")}`;
-      if (kind === "retention") {
-        const calc = calculateClaim(p, c, variations.filter((v) => v.projectId === p.id));
-        const assessed = c.status === "assessed" ? calculateAssessment(p, c) : null;
-        return [{ projectId: c.projectId, project: c.projectName, reference: ref, description: "Net retention to date", status: c.status, date: c.periodEnd || "", value: (assessed?.retentionWithheld ?? calc.retentionWithheld) - (assessed?.retentionReleased ?? calc.retentionReleased) }];
-      }
       if (kind === "aging" && c.status === "assessed") return [];
       return [{ projectId: c.projectId, project: c.projectName, reference: ref, description: kind === "aging" ? `${ageDays(c.periodEnd)} days since period end` : "Progress claim", status: c.status, date: c.periodEnd || "", value: claimAmount(p, c, variations.filter((v) => v.projectId === p.id)) }];
     });
@@ -176,6 +230,6 @@ export function ReportsView({ projects, claims, variations, documents, documentE
       <div className="business-table-wrap"><table className="business-table"><thead><tr><th>Project</th><th>Reference</th><th>Description</th><th>Status</th><th>{kind === "compliance" ? "Expiry" : "Date"}</th><th>{kind === "compliance" ? "Documents" : "Value"}</th></tr></thead><tbody>{rows.map((r, i) => <tr key={`${r.reference}-${i}`}><td>{r.project}</td><td>{r.reference}</td><td>{r.description}</td><td>{r.status}</td><td>{dateText(r.date)}</td><td>{kind === "compliance" ? r.value : formatAud(r.value)}</td></tr>)}</tbody></table></div>
       {!rows.length && <p className="business-empty">No records match these filters.</p>}
     </section>
-    <p className="business-note">Retention values are cumulative per claim. Summing multiple claims may count the same retained balance more than once. Aging uses the claim period end date.</p>
+    <p className="business-note">Retention shows the outstanding balance from each project’s latest claim. Claim aging uses the period end date; compliance records warn when a document expires within 30 days.</p>
   </div>;
 }

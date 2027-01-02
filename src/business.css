@@ -37,6 +37,17 @@
 .business-empty { color: #75847a; text-align: center; padding: 25px 14px; font-size: 14px; }
 .business-empty svg { margin: auto; }
 .business-note { font-size: 12px; color: #6d7e73; margin: 12px 2px; line-height: 1.5; }
+.todo-panel { padding: 0 18px; }
+.todo-item { display: flex; align-items: center; gap: 14px; padding: 16px 2px; border-bottom: 1px solid #edf1ec; }
+.todo-item:last-child { border-bottom: 0; }
+.todo-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 10px; color: #397359; background: #edf5ee; }
+.todo-urgent .todo-icon { color: #a33c32; background: #fff0ed; }
+.todo-waiting .todo-icon { color: #a46118; background: #fff5e7; }
+.todo-copy { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.todo-copy strong { color: #294536; font-size: 14px; }
+.todo-copy span, .todo-date { color: #718078; font-size: 12px; }
+.todo-date { white-space: nowrap; }
+.todo-item .text-link { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .business-footer-actions { margin-top: 18px; }
 .business-report-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding: 18px; }
 .business-report-filters label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: #5f7265; }
@@ -54,6 +65,7 @@
 .compliance-card span, .compliance-card small { overflow-wrap: anywhere; font-size: 12px; }
 .compliance-card span { color: #6b7b72; }
 .compliance-card .compliance-expired { color: #a33c32; }
+.compliance-card .compliance-expiring { color: #a46118; }
 .business-modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #17271fc0; padding: 18px; }
 .business-modal, .business-preview { background: white; border-radius: 14px; padding: 22px; width: min(450px, 100%); box-shadow: 0 18px 60px #12281d38; }
 .business-modal { display: flex; flex-direction: column; gap: 14px; }
@@ -89,4 +101,8 @@
   .business-project-value { align-items: flex-start; }
   .business-project-icon { width: 32px; height: 32px; }
   .business-stat { padding: 12px; }
+  .todo-item { align-items: flex-start; flex-wrap: wrap; }
+  .todo-copy { width: calc(100% - 50px); flex: initial; }
+  .todo-date { margin-left: 50px; }
+  .todo-item .text-link { margin-left: auto; }
 }

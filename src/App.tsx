@@ -32,7 +32,7 @@ type ManagedUser = {
   createdAt?: Timestamp | string | null;
 };
 
-type Section = "overview" | "people" | "projects" | "portfolio" | "claims" | "variations" | "documents" | "reports" | "directory" | "payments" | "settings";
+type Section = "overview" | "people" | "projects" | "portfolio" | "claims" | "todos" | "variations" | "documents" | "reports" | "directory" | "payments" | "settings";
 
 const phaseNav = [
   { id: "overview" as const, label: "Overview", icon: Activity },
@@ -42,6 +42,7 @@ const nextNav = [
   { id: "portfolio" as const, label: "Project portfolio", icon: LayoutGrid },
   { id: "projects" as const, label: "Projects", icon: FolderKanban },
   { id: "claims" as const, label: "Progress claims", icon: ClipboardCheck },
+  { id: "todos" as const, label: "To-do’s", icon: CircleCheck },
   { id: "variations" as const, label: "Variations", icon: SlidersHorizontal },
   { id: "documents" as const, label: "Documents", icon: FileText },
   { id: "reports" as const, label: "Reports", icon: BarChart3 },
@@ -110,7 +111,7 @@ export function App() {
         <div className="reference-header-inner">
           <button className="reference-mark" aria-label="My projects" onClick={goPortfolio}><svg width="38" height="32" viewBox="0 0 38 32" aria-hidden="true"><path fill="currentColor" d="M1 1l18 15L1 31v-9l8-6-8-6zm16 0l20 15-20 15v-9l9-6-9-6z" /></svg></button>
           <nav className="reference-nav" aria-label="Main navigation">
-            {([{ id: "portfolio", label: "My projects", icon: House }, { id: "claims", label: "Claims", icon: CircleCheck }, { id: "reports", label: "Reports", icon: BarChart3 }, { id: "directory", label: "Counterparties", icon: ContactRound }, { id: "payments", label: "Payments", icon: DollarSign }] as const).map(({ id, label, icon: Icon }) =>
+            {([{ id: "portfolio", label: "My projects", icon: House }, { id: "claims", label: "Claims", icon: CircleCheck }, { id: "todos", label: "To-do’s", icon: ClipboardCheck }, { id: "reports", label: "Reports", icon: BarChart3 }, { id: "directory", label: "Counterparties", icon: ContactRound }, { id: "payments", label: "Payments", icon: DollarSign }] as const).map(({ id, label, icon: Icon }) =>
               <button key={id} className={section === id ? "current" : ""} title={label} aria-label={label} onClick={() => { if (id === "portfolio") goPortfolio(); else { setSection(id); setMenuOpen(false); } }}><Icon size={21} strokeWidth={2.2} /></button>)}
           </nav>
           <div className="reference-header-spacer" />
@@ -135,6 +136,7 @@ export function App() {
         {section === "people" && session.role !== "admin" && <Overview session={session} onPeople={() => setSection("overview")} onCreate={openCreate} />}
         {section === "projects" && <ProjectsPage session={session} openCreate={createIntent?.section === "projects" ? createIntent.nonce : 0} onCreateHandled={() => setCreateIntent(null)} />}
         {section === "claims" && <ClaimsPage session={session} openCreate={createIntent?.section === "claims" ? createIntent.nonce : 0} onCreateHandled={() => setCreateIntent(null)} />}
+        {section === "todos" && <ClaimsPage session={session} view="todos" onOpenVariations={() => setSection("variations")} onOpenDocuments={() => setSection("documents")} />}
         {section === "portfolio" && <ClaimsPage key={portfolioKey} session={session} view="portfolio" onProjectChange={setProjectCrumb} onContractChange={setContractCrumb} onAddProject={() => openCreate("projects")} />}
         {section === "reports" && <ClaimsPage session={session} view="reports" />}
         {section === "directory" && <ClaimsPage session={session} view="directory" />}
@@ -154,7 +156,7 @@ function NavItem({ label, icon: Icon, active, disabled, sub, onClick }: { id: st
 }
 
 function sectionTitle(section: Section) {
-  return ({ overview: "Overview", people: "People & access", projects: "Projects", portfolio: "Project portfolio", claims: "Progress claims", variations: "Variations", documents: "Documents", reports: "Reports", directory: "Counterparties", payments: "Payments", settings: "Settings" })[section];
+  return ({ overview: "Overview", people: "People & access", projects: "Projects", portfolio: "Project portfolio", claims: "Progress claims", todos: "To-do’s", variations: "Variations", documents: "Documents", reports: "Reports", directory: "Counterparties", payments: "Payments", settings: "Settings" })[section];
 }
 
 function Overview({ session, onPeople, onCreate }: { session: { user: { uid: string }; role: AppRole; displayName: string }; onPeople: () => void; onCreate: (target: "projects" | "claims" | "variations") => void }) {

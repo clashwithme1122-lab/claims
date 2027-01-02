@@ -21,6 +21,19 @@ const categories = ["Subcontractor statement", "Public liability insurance", "Wo
 const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || "forclaims";
 const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || "";
 
+function expiryState(date?: string) {
+  if (!date) return { label: "No expiry date", state: "compliance-status" };
+  const [year, month, day] = date.slice(0, 10).split("-").map(Number);
+  if (!year || !month || !day) return { label: "Expiry date not set", state: "compliance-status" };
+  const expiryDay = Date.UTC(year, month - 1, day) / 86400000;
+  const now = new Date();
+  const todayDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000;
+  const days = Math.round(expiryDay - todayDay);
+  if (days < 0) return { label: "Expired", state: "compliance-expired" };
+  if (days <= 30) return { label: days === 0 ? "Expires today" : `Expires in ${days} days`, state: "compliance-expiring" };
+  return { label: `Expires ${new Date(`${date.slice(0, 10)}T12:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}`, state: "compliance-status" };
+}
+
 export function ComplianceDocuments({ project, documents, onAdded, loadError }: { project: ProjectRecord; documents: ComplianceDocument[]; onAdded: () => Promise<void>; loadError: string }) {
   const [adding, setAdding] = useState(false);
   const [preview, setPreview] = useState<ComplianceDocument | null>(null);
@@ -57,10 +70,10 @@ export function ComplianceDocuments({ project, documents, onAdded, loadError }: 
     <div className="compliance-grid">{categories.slice(0, 3).concat(related.some((item) => item.category === "Other") ? ["Other"] : []).map((name) => {
       const files = related.filter((item) => item.category === name).sort((a, b) => b.uploadedDate.localeCompare(a.uploadedDate));
       const item = files[0];
-      const expired = !!item?.expiryDate && item.expiryDate < new Date().toISOString().slice(0, 10);
+      const expiry = expiryState(item?.expiryDate);
       const title = name.replace(/\b\w/g, (letter) => letter.toUpperCase());
       return <article className="compliance-card" key={name}><div className="compliance-card-title"><strong>{title}</strong><ChevronDown size={17} /></div>
-        <span className={expired ? "compliance-expired" : "compliance-status"}>{item ? <><CheckCircle2 size={15} /> {expired ? "Expired" : "Document on file"}</> : "No document added"}</span>
+        <span className={item ? expiry.state : "compliance-status"}>{item ? <><CheckCircle2 size={15} /> {expiry.label}</> : "No document added"}</span>
         <div className="compliance-card-actions"><button className="primary-button" onClick={() => { if (item) { setPage(1); setPreview(item); } else { setCategory(name); setError(""); setAdding(true); } }}>{item ? "View" : "Add"}</button>
           {item && <button className="compliance-add" title="Add another document" aria-label={`Add ${name}`} onClick={() => { setCategory(name); setError(""); setAdding(true); }}><Plus size={16} /></button>}</div>
       </article>;
