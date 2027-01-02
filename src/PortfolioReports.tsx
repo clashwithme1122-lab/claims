@@ -123,7 +123,7 @@ export function PaymentsView({ projects, claims }: Pick<Records, "projects" | "c
 }
 
 type TodoItem = { key: string; title: string; detail: string; date: string; tone: "urgent" | "waiting" | "draft"; action: string; run: () => void };
-export function TodosView({ projects, claims, variations, documents, onClaim, onVariations, onDocuments }: Records & { documents: ComplianceDocument[]; onClaim: (claim: ClaimRecord) => void; onVariations: () => void; onDocuments: () => void }) {
+export function TodosView({ projects, claims, variations, documents, documentError, onClaim, onVariations, onDocuments }: Records & { documents: ComplianceDocument[]; documentError: string; onClaim: (claim: ClaimRecord) => void; onVariations: () => void; onDocuments: () => void }) {
   const items: TodoItem[] = [];
   for (const claim of claims) {
     if (claim.status === "draft") items.push({ key: `claim-draft-${claim.id}`, title: `Finish draft claim PC-${String(claim.claimNumber).padStart(3, "0")}`, detail: `${claim.projectName} · period ending ${dateText(claim.periodEnd)}`, date: claim.periodEnd || "", tone: "draft", action: "Open claim", run: () => onClaim(claim) });
@@ -142,13 +142,14 @@ export function TodosView({ projects, claims, variations, documents, onClaim, on
   return <div className="content-wrap business-page">
     <div className="business-heading"><div><div className="business-kicker">WORKSPACE / ACTIONS</div><h1>To-do’s</h1><p>Claims, variations and compliance items that need attention.</p></div></div>
     <div className="business-stats"><Stat label="Open items" value={String(items.length)} /><Stat label="Urgent" value={String(urgent)} /><Stat label="Claims" value={String(items.filter((item) => item.key.startsWith("claim-")).length)} /><Stat label="Compliance alerts" value={String(items.filter((item) => item.key.startsWith("document-")).length)} /></div>
+    {documentError && <p className="business-note">{documentError}</p>}
     <section className="business-panel todo-panel">{items.length ? items.map((item) => <article className={`todo-item todo-${item.tone}`} key={item.key}><span className="todo-icon">{item.tone === "urgent" ? <CircleAlert size={18} /> : item.tone === "draft" ? <FileText size={18} /> : <Clock3 size={18} />}</span><div className="todo-copy"><strong>{item.title}</strong><span>{item.detail}</span></div><span className="todo-date">{item.date ? dateText(item.date) : ""}</span><button className="text-link" onClick={item.run}>{item.action}<ArrowRight size={14} /></button></article>) : <div className="business-empty"><ClipboardCheck size={24} /><p>Everything is up to date. No open items need attention.</p></div>}</section>
     <p className="business-note">Items are derived from current workspace records. Variation reminders use the existing 21-day threshold; compliance reminders appear within 30 days of expiry.</p>
   </div>;
 }
 
-type ReportKind = "contracts" | "claims" | "variations" | "compliance" | "retention" | "aging";
-const reportLabels: Record<ReportKind, string> = { contracts: "Contract summary", claims: "Claims", variations: "Variations", compliance: "Compliance", retention: "Retention", aging: "Claim aging" };
+type ReportKind = "contracts" | "claims" | "claimsByProject" | "variations" | "variationsByProject" | "compliance" | "retention" | "retentionAge" | "aging";
+const reportLabels: Record<ReportKind, string> = { contracts: "Contract summary", claims: "Claims", claimsByProject: "Claims by project", variations: "Variations", variationsByProject: "Variations by project", compliance: "Compliance", retention: "Retention", retentionAge: "Retention aging", aging: "Claim aging" };
 type ReportRow = { projectId: string; project: string; reference: string; description: string; status: string; date: string; value: number };
 function ageDays(date: string) {
   const value = Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
@@ -194,6 +195,24 @@ export function ReportsView({ projects, claims, variations, documents, documentE
     if (kind === "contracts") return projects.map((p) => ({ projectId: p.id, project: p.name, reference: p.contractNumber || p.code, description: p.packageName || "Original contract", status: p.active === false ? "Archived" : "Active", date: p.startDate || "", value: p.originalContractValue || 0 }));
     if (kind === "variations") return variations.map((v) => ({ projectId: v.projectId, project: v.projectName, reference: `VO-${v.number}`, description: v.description, status: variationStatusLabels[v.status], date: v.submittedDate || "", value: variationClaimValue(v) }));
     if (kind === "compliance") return documents.map((d) => ({ projectId: d.projectId, project: projects.find((p) => p.id === d.projectId)?.name || "Unknown project", reference: d.fileName, description: d.category, status: expiryStatus(d.expiryDate || ""), date: d.expiryDate || "", value: 1 }));
+    if (kind === "claimsByProject") return projects.flatMap((project) => {
+      const projectClaims = claims.filter((claim) => claim.projectId === project.id);
+      if (!projectClaims.length) return [];
+      const relatedVariations = variations.filter((variation) => variation.projectId === project.id);
+      const assessed = projectClaims.filter((claim) => claim.status === "assessed").length;
+      const submitted = projectClaims.filter((claim) => claim.status === "submitted").length;
+      const drafts = projectClaims.filter((claim) => claim.status === "draft").length;
+      const latestDate = projectClaims.reduce((latest, claim) => claim.periodEnd > latest ? claim.periodEnd : latest, "");
+      return [{ projectId: project.id, project: project.name, reference: `${projectClaims.length} claims`, description: `${assessed} assessed · ${submitted} awaiting assessment · ${drafts} drafts`, status: "Project total", date: latestDate, value: projectClaims.reduce((sum, claim) => sum + claimAmount(project, claim, relatedVariations), 0) }];
+    });
+    if (kind === "variationsByProject") return projects.flatMap((project) => {
+      const projectVariations = variations.filter((variation) => variation.projectId === project.id);
+      if (!projectVariations.length) return [];
+      const counts = new Map<string, number>();
+      for (const variation of projectVariations) counts.set(variationStatusLabels[variation.status], (counts.get(variationStatusLabels[variation.status]) || 0) + 1);
+      const latestDate = projectVariations.reduce((latest, variation) => variation.submittedDate > latest ? variation.submittedDate : latest, "");
+      return [{ projectId: project.id, project: project.name, reference: `${projectVariations.length} variations`, description: [...counts].map(([label, count]) => `${count} ${label.toLowerCase()}`).join(" · "), status: "Project total", date: latestDate, value: projectVariations.reduce((sum, variation) => sum + variationClaimValue(variation), 0) }];
+    });
     if (kind === "retention") {
       const latestByProject = new Map<string, ClaimRecord>();
       for (const claim of claims) {
@@ -209,6 +228,19 @@ export function ReportsView({ projects, claims, variations, documents, documentE
         const withheld = assessed?.retentionWithheld ?? calc.retentionWithheld;
         const released = assessed?.retentionReleased ?? calc.retentionReleased;
         return [{ projectId: claim.projectId, project: claim.projectName, reference: `PC-${String(claim.claimNumber).padStart(3, "0")}`, description: "Outstanding retention at latest claim", status: claim.status, date: claim.periodEnd || "", value: Math.max(0, withheld - released) }];
+      });
+    }
+    if (kind === "retentionAge") {
+      const latestAssessedByProject = new Map<string, ClaimRecord>();
+      for (const claim of claims.filter((item) => item.status === "assessed")) {
+        const current = latestAssessedByProject.get(claim.projectId);
+        if (!current || claim.claimNumber > current.claimNumber) latestAssessedByProject.set(claim.projectId, claim);
+      }
+      return [...latestAssessedByProject.values()].flatMap((claim) => {
+        const project = projects.find((item) => item.id === claim.projectId);
+        if (!project) return [];
+        const calculation = calculateAssessment(project, claim);
+        return [{ projectId: claim.projectId, project: claim.projectName, reference: `PC-${String(claim.claimNumber).padStart(3, "0")}`, description: `${ageDays(claim.periodEnd)} days since latest assessed claim`, status: "Assessed", date: claim.periodEnd || "", value: Math.max(0, calculation.retentionWithheld - calculation.retentionReleased) }];
       });
     }
     return claims.flatMap((c) => {
@@ -230,6 +262,6 @@ export function ReportsView({ projects, claims, variations, documents, documentE
       <div className="business-table-wrap"><table className="business-table"><thead><tr><th>Project</th><th>Reference</th><th>Description</th><th>Status</th><th>{kind === "compliance" ? "Expiry" : "Date"}</th><th>{kind === "compliance" ? "Documents" : "Value"}</th></tr></thead><tbody>{rows.map((r, i) => <tr key={`${r.reference}-${i}`}><td>{r.project}</td><td>{r.reference}</td><td>{r.description}</td><td>{r.status}</td><td>{dateText(r.date)}</td><td>{kind === "compliance" ? r.value : formatAud(r.value)}</td></tr>)}</tbody></table></div>
       {!rows.length && <p className="business-empty">No records match these filters.</p>}
     </section>
-    <p className="business-note">Retention shows the outstanding balance from each project’s latest claim. Claim aging uses the period end date; compliance records warn when a document expires within 30 days.</p>
+    <p className="business-note">Retention shows the outstanding balance from each project’s latest claim. Retention aging measures the days since its latest assessed claim; it does not split balances into separate retention tranches. Claim aging uses the period end date; compliance records warn when a document expires within 30 days.</p>
   </div>;
 }
