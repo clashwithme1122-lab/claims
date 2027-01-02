@@ -68,6 +68,14 @@ export type VariationRecord = {
 
 export type ClaimStatus = "draft" | "submitted" | "assessed";
 
+export type EarlyPaymentRequest = {
+  requestedAmount: number;
+  note: string;
+  requestedAt: string;
+  requestedByUid: string;
+  status: "requested";
+};
+
 export type ClaimAssessment = {
   contractCumulative: number;
   variationsCumulative: number;
@@ -152,6 +160,7 @@ export type ClaimRecord = {
   builderInvoiceNumber?: string;
   paymentDate?: string;
   amountPaid?: number;
+  earlyPaymentRequest?: EarlyPaymentRequest;
   attachmentNames?: string[];
   attachmentNamesByGroup?: ClaimAttachmentNames;
   lineSupportingInformation?: Record<string, LineSupportingEntry[]>;

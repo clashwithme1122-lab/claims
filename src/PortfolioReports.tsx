@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import "./business.css";
 import { ComplianceDocuments, type ComplianceDocument } from "./ComplianceDocuments";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, BarChart3, BriefcaseBusiness, FolderOpen, Star, Building2, Mail, Phone, ClipboardCheck, Clock3, CircleAlert, FileText } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, BarChart3, BriefcaseBusiness, FolderOpen, Star, Building2, Mail, Phone, ClipboardCheck, Clock3, CircleAlert, FileText, X } from "lucide-react";
 import { calculateAssessment, calculateClaim, formatAud, variationClaimValue, variationStatusLabels, type ClaimRecord, type ProjectRecord, type VariationRecord } from "./claim-model";
 
 type Records = { projects: ProjectRecord[]; claims: ClaimRecord[]; variations: VariationRecord[] };
@@ -108,17 +108,36 @@ export function CounterpartyView({ projects }: { projects: ProjectRecord[] }) {
   </div>;
 }
 
-export function PaymentsView({ projects, claims }: Pick<Records, "projects" | "claims">) {
+export function PaymentsView({ projects, claims, onRequestEarlyPayment }: Pick<Records, "projects" | "claims"> & { onRequestEarlyPayment: (claim: ClaimRecord, request: { requestedAmount: number; note: string }) => Promise<void> }) {
   const [projectId, setProjectId] = useState("");
+  const [requestTarget, setRequestTarget] = useState<ClaimRecord | null>(null);
+  const [requestAmount, setRequestAmount] = useState("");
+  const [requestNote, setRequestNote] = useState("");
+  const [requestError, setRequestError] = useState("");
+  const [requestBusy, setRequestBusy] = useState(false);
   const records = claims.filter((c) => c.status === "assessed" && (!projectId || c.projectId === projectId)).sort((a, b) => (b.paymentDate || b.periodEnd).localeCompare(a.paymentDate || a.periodEnd));
   const paid = records.reduce((sum, c) => sum + Number(c.amountPaid || 0), 0);
   const certified = records.reduce((sum, c) => sum + Math.max(0, Number(c.certifiedAmount || 0) - Number(c.previousCertifiedAmount || 0)), 0);
+  const outstanding = (claim: ClaimRecord) => { const project = projects.find((item) => item.id === claim.projectId); return Math.max(0, project ? calculateAssessment(project, claim).thisPayment - Number(claim.amountPaid || 0) : 0); };
+  const openRequest = (claim: ClaimRecord) => { setRequestTarget(claim); setRequestAmount(outstanding(claim).toFixed(2)); setRequestNote(""); setRequestError(""); };
+  const submitRequest = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!requestTarget) return;
+    const amount = Number(requestAmount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > outstanding(requestTarget) + 0.005) { setRequestError("Enter an amount above zero and no more than the unpaid assessed balance."); return; }
+    setRequestBusy(true); setRequestError("");
+    try { await onRequestEarlyPayment(requestTarget, { requestedAmount: amount, note: requestNote.trim() }); setRequestTarget(null); }
+    catch (error) { setRequestError(error instanceof Error ? error.message : "Could not record the early payment request."); }
+    finally { setRequestBusy(false); }
+  };
   return <div className="content-wrap business-page"><div className="business-heading"><div><div className="business-kicker">WORKSPACE / PAYMENTS</div><h1>Payment tracking</h1><p>Track recorded payments against assessed claims, excluding GST.</p></div></div>
     <div className="business-stats"><Stat label="Assessed claims" value={String(records.length)} /><Stat label="Certified this period" value={formatAud(certified)} /><Stat label="Recorded paid" value={formatAud(paid)} /><Stat label="Balance" value={formatAud(certified - paid)} /></div>
     <section className="business-panel"><div className="business-report-filters"><label>Project<select value={projectId} onChange={(e) => setProjectId(e.target.value)}><option value="">All projects</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label></div>
-      <div className="business-table-wrap"><table className="business-table"><thead><tr><th>Project</th><th>Claim</th><th>Invoice</th><th>Payment date</th><th>Paid ex GST</th><th>Recorded status</th></tr></thead><tbody>{records.map((c) => <tr key={c.id}><td>{c.projectName}</td><td>PC-{String(c.claimNumber).padStart(3, "0")}</td><td>{c.builderInvoiceNumber || "—"}</td><td>{dateText(c.paymentDate)}</td><td>{formatAud(c.amountPaid || 0)}</td><td>{c.paymentDate ? "Payment recorded" : "Awaiting payment"}</td></tr>)}</tbody></table></div>
+      <div className="business-table-wrap"><table className="business-table"><thead><tr><th>Project</th><th>Claim</th><th>Invoice</th><th>Payment date</th><th>Paid ex GST</th><th>Outstanding ex GST</th><th>Early payment</th></tr></thead><tbody>{records.map((c) => <tr key={c.id}><td>{c.projectName}</td><td>PC-{String(c.claimNumber).padStart(3, "0")}</td><td>{c.builderInvoiceNumber || "—"}</td><td>{dateText(c.paymentDate)}</td><td>{formatAud(c.amountPaid || 0)}</td><td>{formatAud(outstanding(c))}</td><td>{c.earlyPaymentRequest ? <span className="status-pill status-submitted">Requested · {formatAud(c.earlyPaymentRequest.requestedAmount)}</span> : outstanding(c) > 0 ? <button className="text-link" onClick={() => openRequest(c)}>Request early payment <ArrowRight size={14} /></button> : "No balance"}</td></tr>)}</tbody></table></div>
       {!records.length && <p className="business-empty">No assessed claims match this view.</p>}
     </section>
+    <p className="business-note">Requests are recorded for follow-up only. Eligibility, offer terms, fees and any transfer are handled outside this workspace.</p>
+    {requestTarget && <div className="business-modal-backdrop"><form className="business-modal" onSubmit={submitRequest}><div className="compliance-heading"><strong>Request early payment</strong><button type="button" className="business-icon" aria-label="Close" onClick={() => setRequestTarget(null)} disabled={requestBusy}><X size={16} /></button></div><p>PC-{String(requestTarget.claimNumber).padStart(3, "0")} · {requestTarget.projectName}</p><label>Requested amount (ex GST)<input type="number" min="0.01" max={outstanding(requestTarget)} step="0.01" required value={requestAmount} onChange={(event) => setRequestAmount(event.target.value)} /><small>Unpaid assessed balance: {formatAud(outstanding(requestTarget))}</small></label><label>Note (optional)<textarea rows={3} maxLength={500} value={requestNote} onChange={(event) => setRequestNote(event.target.value)} /></label>{requestError && <p className="form-message error-message">{requestError}</p>}<button className="primary-button" disabled={requestBusy}>{requestBusy ? "Recording…" : "Record request"}</button></form></div>}
   </div>;
 }
 

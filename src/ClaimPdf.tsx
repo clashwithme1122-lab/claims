@@ -1,7 +1,7 @@
 import { ArrowLeft, Printer } from "lucide-react";
 import { calculateAssessment, calculateClaim, formatAud, variationClaimValue, type ClaimRecord, type ProjectRecord, type VariationRecord } from "./claim-model";
 
-type DocumentType = "payment" | "assessment" | "invoice";
+type DocumentType = "payment" | "assessment" | "schedule" | "invoice";
 const CLAIMANT = "Precise Way Engineering";
 const CLAIMANT_ABN = "65 609 625 578";
 const dateText = (value?: string) => value ? new Intl.DateTimeFormat("en-AU", { day: "2-digit", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`)) : "—";
@@ -46,6 +46,7 @@ export function ClaimPdfPreview({ claim, project: liveProject, variations: liveV
   }) : <tr><td colSpan={9} className="claim-pdf-empty">No items recorded.</td></tr>;
 
   if (documentType === "assessment") return <AssessmentDocument claim={claim} project={project} variations={variations} contractRows={contractRows} variationRows={variationRows} onClose={onClose} />;
+  if (documentType === "schedule") return <PaymentScheduleDocument claim={claim} project={project} variations={variations} onClose={onClose} />;
   if (documentType === "invoice") return <InvoiceDocument claim={claim} project={project} variations={variations} onClose={onClose} />;
 
   const summaryRows: Array<[string, string, number | null, number | null, number | null, number | null]> = [
@@ -103,9 +104,44 @@ export function ClaimPdfPreview({ claim, project: liveProject, variations: liveV
   </PrintShell>;
 }
 
-function PrintShell({ claim, project, kind, onClose, children }: { claim: ClaimRecord; project: ProjectRecord; kind: DocumentType; onClose: () => void; children: React.ReactNode }) {
-  const labels = { payment: "Payment claim", assessment: "Assessment record", invoice: "Invoice record" };
-  return <div className="claim-print-screen"><div className="claim-print-controls"><button className="outline-button" onClick={onClose}><ArrowLeft size={15} /> Back to documents</button><div><span>{labels[kind]} · {claimRef(claim)} · {project.name}</span><button className="primary-button" onClick={() => window.print()}><Printer size={15} /> Print / Save PDF</button></div></div><main className={`claim-print-document claim-doc-${kind}`}>{children}</main></div>;
+function PrintShell({ claim, project, kind, onClose, children, printDisabled = false }: { claim: ClaimRecord; project: ProjectRecord; kind: DocumentType; onClose: () => void; children: React.ReactNode; printDisabled?: boolean }) {
+  const labels = { payment: "Payment claim", assessment: "Assessment record", schedule: "Payment schedule", invoice: "Invoice record" };
+  return <div className="claim-print-screen"><div className="claim-print-controls"><button className="outline-button" onClick={onClose}><ArrowLeft size={15} /> Back to documents</button><div><span>{labels[kind]} · {claimRef(claim)} · {project.name}</span><button className="primary-button" disabled={printDisabled} onClick={() => window.print()}><Printer size={15} /> Print / Save PDF</button></div></div><main className={`claim-print-document claim-doc-${kind}`}>{children}</main></div>;
+}
+
+function PaymentScheduleDocument({ claim, project, variations, onClose }: { claim: ClaimRecord; project: ProjectRecord; variations: VariationRecord[]; onClose: () => void }) {
+  const claimed = calculateClaim(project, claim, variations);
+  const scheduled = calculateAssessment(project, claim);
+  const difference = Math.max(0, claimed.thisClaimIncGst - scheduled.total);
+  const reasonEntries = Object.entries(claim.assessmentReasons || {}).filter(([key, reason]) => key !== "retentionRelease" && reason.trim()).map(([key, reason]) => ({
+    reference: project.contractLines.find((line) => line.id === key)?.ref || variations.find((variation) => variation.id === key)?.projectCode || key,
+    reason,
+  }));
+  const generalReason = claim.respondentComments?.trim() || "";
+  const retentionReason = scheduled.retentionThisClaim > 0.005 ? `Retention withheld this claim under the contract settings: ${formatAud(scheduled.retentionThisClaim)} ex GST.` : "";
+  const hasReducedWork = scheduled.grossCumulative + 0.01 < claimed.grossCumulative;
+  const hasReason = difference <= 0.01 || Boolean(generalReason || reasonEntries.length || (retentionReason && !hasReducedWork));
+  const issuedOn = new Date().toLocaleDateString("en-AU", { day: "2-digit", month: "long", year: "numeric" });
+  return <PrintShell claim={claim} project={project} kind="schedule" onClose={onClose} printDisabled={!hasReason}>
+    <section className="claim-print-page">
+      <div className="claim-pdf-brand"><img src="/precise-way-logo.png" alt="Precise Way Engineering" /></div>
+      <div className="doc-blue-bar">PAYMENT SCHEDULE · {claimRef(claim)}</div>
+      <div className="claim-pdf-title"><div><h1>Payment schedule</h1><p>Response to payment claim {claimRef(claim)}</p></div><span className="status-pill status-assessed">ASSESSED</span></div>
+      <div className="claim-pdf-two-col">
+        <section className="claim-pdf-card"><h2>Claimant</h2><dl><dt>Entity</dt><dd>{CLAIMANT}</dd><dt>ABN</dt><dd>{CLAIMANT_ABN}</dd><dt>Representative</dt><dd>{display(project.claimantContact)}</dd><dt>Email / phone</dt><dd>{display(project.claimantEmail)} · {display(project.claimantPhone)}</dd></dl></section>
+        <section className="claim-pdf-card"><h2>Respondent</h2><dl><dt>Entity</dt><dd>{display(project.clientName)}</dd><dt>ABN</dt><dd>{display(project.clientAbn)}</dd><dt>Representative</dt><dd>{display(project.clientContact)}</dd><dt>Email / phone</dt><dd>{display(project.clientEmail)} · {display(project.clientPhone)}</dd></dl></section>
+      </div>
+      <section className="claim-pdf-card claim-pdf-claimant"><h2>Payment claim identification</h2><dl><dt>Project</dt><dd>{project.name}</dd><dt>Contract / order</dt><dd>{display(project.contractNumber)}</dd><dt>Package</dt><dd>{display(project.packageName)}</dd><dt>Claim reference</dt><dd>{claimRef(claim)}</dd><dt>Claim period</dt><dd>{dateText(claim.periodStart)} to {dateText(claim.periodEnd)}</dd><dt>Schedule issued</dt><dd>{issuedOn}</dd><dt>Payment due date</dt><dd>As stated in the construction contract</dd></dl></section>
+      <div className="doc-assessment-totals"><div><span>Amount claimed · ex GST</span><strong>{formatAud(claimed.thisClaimExGst)}</strong></div><div><span>Scheduled amount · ex GST</span><strong>{formatAud(scheduled.thisPayment)}</strong></div><div><span>GST scheduled</span><strong>{formatAud(scheduled.gst)}</strong></div><div className="doc-total-emphasis"><span>Scheduled amount · inc GST</span><strong>{formatAud(scheduled.total)}</strong></div></div>
+      {difference > 0.01 ? <><h2 className="doc-blue-bar">Reasons for scheduled amount being less than claimed</h2>
+        {!hasReason && <p className="doc-internal-note">Add a respondent comment or line-specific assessment reason before printing this schedule.</p>}
+        {generalReason && <div className="doc-assessment-reason"><span>Respondent’s explanation</span><p>{generalReason}</p></div>}
+        {reasonEntries.length > 0 && <table className="claim-pdf-table"><thead><tr><th>Line / variation</th><th>Reason for difference</th></tr></thead><tbody>{reasonEntries.map((entry, index) => <tr key={`${entry.reference}-${index}`}><td>{entry.reference}</td><td>{entry.reason}</td></tr>)}</tbody></table>}
+        {retentionReason && <div className="doc-assessment-reason"><span>Retention adjustment</span><p>{retentionReason}</p></div>}
+      </> : <p className="doc-assessment-reason">The scheduled amount is not less than the amount claimed.</p>}
+      <p className="doc-internal-note">Review the applicable contract terms and serve this schedule within the required timeframe. This document records the assessment and does not send or serve the schedule.</p>
+    </section>
+  </PrintShell>;
 }
 
 function AssessmentDocument({ claim, project, variations, contractRows, variationRows, onClose }: { claim: ClaimRecord; project: ProjectRecord; variations: VariationRecord[]; contractRows: Array<{ id: string; ref: string; description: string; value: number; previousPercent: number; submittedPercent: number; assessedPercent: number }>; variationRows: Array<{ item: VariationRecord; value: number; previousPercent: number; submittedPercent: number; assessedPercent: number; previousAmount: number; claimedToDate: number; assessedToDate: number }>; onClose: () => void }) {

@@ -28,6 +28,7 @@ export function ClaimSubmissionView({ claim, project, variations, history, docum
   const [worksOpen, setWorksOpen] = useState(true);
   const [variationsOpen, setVariationsOpen] = useState(true);
   const [pdf, setPdf] = useState(false);
+  const [pdfType, setPdfType] = useState<"payment" | "schedule">("payment");
   const [claimant, setClaimant] = useState(claim.claimantComments || "");
   const [respondent, setRespondent] = useState(claim.respondentComments || "");
   const [busy, setBusy] = useState(false);
@@ -84,7 +85,7 @@ export function ClaimSubmissionView({ claim, project, variations, history, docum
         <div className="ref-claim-title"><strong>CLAIM #{claim.claimNumber}</strong><div className="ref-title-actions">
           <button className="ref-round" title="Claim history" aria-label="Claim history" onClick={() => setTab("history")}><History size={19} /></button>
           <div className="ref-menu-wrap"><button className="ref-round" title="Claim actions" aria-label="Claim actions" onClick={() => setMenu(!menu)}><MoreHorizontal size={20} /></button>
-            {menu && <div className="ref-popover"><button onClick={() => { setMenu(false); onEdit(); }}><Pencil size={15} /> Open claim editor</button><button onClick={() => { setMenu(false); setPdf(true); }}><Printer size={15} /> View claim PDF</button><button onClick={() => { setMenu(false); setTab("history"); }}><History size={15} /> Claim history</button><button onClick={onClose}><X size={15} /> Close claim</button></div>}
+            {menu && <div className="ref-popover"><button onClick={() => { setMenu(false); onEdit(); }}><Pencil size={15} /> Open claim editor</button><button onClick={() => { setMenu(false); setPdfType("payment"); setPdf(true); }}><Printer size={15} /> View claim PDF</button>{claim.status === "assessed" && <button onClick={() => { setMenu(false); setPdfType("schedule"); setPdf(true); }}><Printer size={15} /> View payment schedule</button>}<button onClick={() => { setMenu(false); setTab("history"); }}><History size={15} /> Claim history</button><button onClick={onClose}><X size={15} /> Close claim</button></div>}
           </div>
         </div></div>
         <div className="ref-summary-bar"><i style={{ width: `${Math.max(0, previous) / barTotal * 100}%` }} /><i style={{ width: `${Math.max(0, approved) / barTotal * 100}%` }} /><i style={{ width: `${disputed / barTotal * 100}%` }} /></div>
@@ -129,6 +130,6 @@ export function ClaimSubmissionView({ claim, project, variations, history, docum
     </section></div>}
     {supporting && <LineSupportingInformation key={supporting.id} refNumber={supporting.ref} description={supporting.description} claimNumber={claim.claimNumber}
       entries={claim.lineSupportingInformation?.[supporting.id] || []} authorName={authorName} onClose={() => setSupporting(null)}
-      onSave={entries => onComments({ lineSupportingInformation: { ...claim.lineSupportingInformation, [supporting.id]: entries } })} />}    {pdf && <ClaimPdfPreview claim={claim} project={project} variations={variations} onClose={() => setPdf(false)} />}
+      onSave={entries => onComments({ lineSupportingInformation: { ...claim.lineSupportingInformation, [supporting.id]: entries } })} />}    {pdf && <ClaimPdfPreview claim={claim} project={project} variations={variations} documentType={pdfType} onClose={() => setPdf(false)} />}
   </div>;
 }
