@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { addDoc, collection, doc, getDocs, query, serverTimestamp, updateDoc, where, writeBatch } from "firebase/firestore";
-import { BriefcaseBusiness, CircleHelp, FileText, MapPin, Plus, Search, ShieldCheck, X } from "lucide-react";
+import { BriefcaseBusiness, CircleHelp, FileSpreadsheet, FileText, MapPin, Plus, Search, ShieldCheck, X } from "lucide-react";
 import { db } from "./firebase";
 import type { AppRole } from "./auth/AuthContext";
 import type { ContractLine, ProjectRecord } from "./claim-model";
 import { formatAud } from "./claim-model";
+import { ContractLineExcelImport } from "./ContractLineExcelImport";
 
 type WorkspaceSession = { user: { uid: string; email: string | null }; displayName: string; role: AppRole };
 type WorkspaceUser = { uid: string; displayName: string; email: string; role: AppRole; disabled: boolean };
@@ -127,6 +128,7 @@ function ProjectModal({ initial, users, currentUser, onClose, onSave }: { initia
   const [lines, setLines] = useState<ContractLine[]>(initial?.contractLines?.length ? initial.contractLines : [freshLine(1)]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
   const total = lines.reduce((sum, line) => sum + (Number(line.value) || 0), 0);
   const setLine = (id: string, patch: Partial<ContractLine>) => setLines((current) => current.map((line) => line.id === id ? { ...line, ...patch } : line));
   const submit = async (event: FormEvent) => {
@@ -140,6 +142,7 @@ function ProjectModal({ initial, users, currentUser, onClose, onSave }: { initia
     finally { setBusy(false); }
   };
   return (
+    <>
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div className="modal-card project-modal">
         <div className="modal-header project-modal-header">
@@ -165,7 +168,7 @@ function ProjectModal({ initial, users, currentUser, onClose, onSave }: { initia
           </section>
           <section className="project-form-section">
             <div className="project-section-heading"><span>04</span><div><h3>Contract work breakdown</h3><p>Each line appears in claim calculations and the generated PDF.</p></div><strong className="project-section-total">{formatAud(total)}</strong></div>
-            <div className="line-editor-head project-line-head"><div><div className="section-kicker">{lines.length} WORK {lines.length === 1 ? "LINE" : "LINES"}</div><strong>Line total {formatAud(total)}</strong></div><button type="button" className="outline-button" onClick={() => setLines((current) => [...current, freshLine(current.length + 1)])}><Plus size={14} /> Add work line</button></div>
+            <div className="line-editor-head project-line-head"><div><div className="section-kicker">{lines.length} WORK {lines.length === 1 ? "LINE" : "LINES"}</div><strong>Line total {formatAud(total)}</strong></div><div className="project-line-actions"><button type="button" className="outline-button" onClick={() => setImportOpen(true)}><FileSpreadsheet size={14} /> Import Excel</button><button type="button" className="outline-button" onClick={() => setLines((current) => [...current, freshLine(current.length + 1)])}><Plus size={14} /> Add work line</button></div></div>
             <div className="contract-line-list">{lines.map((line, index) => <div className="contract-line-edit project-opening-line" key={line.id}><span className="line-ref">{line.ref || String(index + 1).padStart(2, "0")}</span><input aria-label={`Contract line ${index + 1} description`} placeholder="Work item or contract value element" value={line.description} onChange={(event) => setLine(line.id, { description: event.target.value })} /><input aria-label={`Contract line ${index + 1} value`} className="line-value-input" type="number" min="0" step="0.01" value={line.value || ""} onChange={(event) => setLine(line.id, { value: Number(event.target.value) })} placeholder="Value ex GST" /><label className="opening-percent-field">Opening %<input aria-label={`Contract line ${index + 1} opening cumulative percentage`} type="number" min="0" max="100" step="0.1" value={line.openingPercent ?? 0} onChange={(event) => setLine(line.id, { openingPercent: Math.min(100, Math.max(0, Number(event.target.value) || 0)) })} /></label><button type="button" className="icon-button" aria-label={`Remove contract line ${index + 1}`} disabled={lines.length === 1} onClick={() => setLines((current) => current.filter((item) => item.id !== line.id))}><X size={15} /></button></div>)}</div>
             <p className="field-hint">Add 30 or more lines if needed. The app warns when this total differs from the original contract value.</p>
           </section>
@@ -184,6 +187,8 @@ function ProjectModal({ initial, users, currentUser, onClose, onSave }: { initia
         </form>
       </div>
     </div>
+    {importOpen && <ContractLineExcelImport existing={lines} onClose={() => setImportOpen(false)} onImport={(imported, mode) => { setLines(current => mode === "replace" ? imported : [...current, ...imported]); setImportOpen(false); setError(""); }} />}
+    </>
   );
 }
 
