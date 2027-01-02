@@ -145,6 +145,8 @@ export type ClaimRecord = {
   assessmentVariationProgress?: Record<string, number>;
   assessmentUnapprovedVariationAmounts?: Record<string, number>;
   assessmentReasons?: Record<string, string>;
+  claimantComments?: string;
+  respondentComments?: string;
   certifiedAmount?: number;
   builderInvoiceNumber?: string;
   paymentDate?: string;

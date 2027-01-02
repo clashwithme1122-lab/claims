@@ -1,0 +1,179 @@
+import { useMemo, useState } from "react";
+import "./business.css";
+import { ComplianceDocuments, type ComplianceDocument } from "./ComplianceDocuments";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, BarChart3, BriefcaseBusiness, FolderOpen, Star, Building2, Mail, Phone } from "lucide-react";
+import { calculateAssessment, calculateClaim, formatAud, variationClaimValue, variationStatusLabels, type ClaimRecord, type ProjectRecord, type VariationRecord } from "./claim-model";
+
+type Records = { projects: ProjectRecord[]; claims: ClaimRecord[]; variations: VariationRecord[] };
+type PortfolioProps = Records & { documents: ComplianceDocument[]; onDocumentsAdded: () => Promise<void>; documentError: string; onClaim: (claim: ClaimRecord) => void; onCreate: () => void; preferenceKey: string };
+type Preferences = { favorites: string[]; archived: string[] };
+const emptyPreferences: Preferences = { favorites: [], archived: [] };
+function readPreferences(key: string): Preferences {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || "null") as Partial<Preferences> | null;
+    return { favorites: Array.isArray(value?.favorites) ? value.favorites : [], archived: Array.isArray(value?.archived) ? value.archived : [] };
+  } catch { return emptyPreferences; }
+}
+function claimAmount(project: ProjectRecord, claim: ClaimRecord, variations: VariationRecord[]) {
+  return claim.status === "assessed" ? calculateAssessment(project, claim).total : calculateClaim(project, claim, variations).thisClaimIncGst;
+}
+function latestClaim(claims: ClaimRecord[]) {
+  return [...claims].sort((a, b) => b.claimNumber - a.claimNumber)[0];
+}
+function progress(project: ProjectRecord, claim?: ClaimRecord) {
+  if (!claim || !project.originalContractValue) return 0;
+  const completed = project.contractLines.reduce((sum, line) => sum + line.value * (Number(claim.contractProgress?.[line.id]) || 0) / 100, 0);
+  return Math.min(100, Math.max(0, completed / project.originalContractValue * 100));
+}
+function dateText(value?: string) {
+  if (!value) return "—";
+  const date = new Date(`${value.slice(0, 10)}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+}
+
+export function PortfolioView({ projects, claims, variations, documents, onDocumentsAdded, documentError, onClaim, onCreate, preferenceKey }: PortfolioProps) {
+  const [preferences, setPreferences] = useState(() => readPreferences(preferenceKey));
+  const [tab, setTab] = useState<"all" | "favorites" | "archived">("all");
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [detailTab, setDetailTab] = useState<"contract" | "claims" | "variations" | "compliance">("contract");
+  const savePreference = (kind: keyof Preferences, id: string) => {
+    const next = { ...preferences, [kind]: preferences[kind].includes(id) ? preferences[kind].filter((item) => item !== id) : [...preferences[kind], id] };
+    setPreferences(next);
+    try { localStorage.setItem(preferenceKey, JSON.stringify(next)); } catch { /* Preferences remain available for this visit. */ }
+  };
+  const project = projects.find((item) => item.id === selected);
+  const visible = projects.filter((item) => {
+    const archived = preferences.archived.includes(item.id) || item.active === false;
+    return (tab === "archived" ? archived : !archived && (tab !== "favorites" || preferences.favorites.includes(item.id))) && `${item.name} ${item.code} ${item.clientName} ${item.contractNumber}`.toLowerCase().includes(search.toLowerCase());
+  });
+  if (project) {
+    const projectClaims = claims.filter((item) => item.projectId === project.id).sort((a, b) => b.claimNumber - a.claimNumber);
+    const projectVariations = variations.filter((item) => item.projectId === project.id);
+    return <div className="content-wrap business-page">
+      <button className="business-back" onClick={() => setSelected(null)}><ArrowLeft size={16} /> All projects</button>
+      <div className="business-heading"><div><div className="business-kicker">PROJECT / {project.code || project.contractNumber || "REGISTER"}</div><h1>{project.name}</h1><p>{project.packageName || "Contract details"} · {project.clientName || "Client not set"}</p></div><button className="outline-button" onClick={() => savePreference("favorites", project.id)}><Star size={16} fill={preferences.favorites.includes(project.id) ? "currentColor" : "none"} /> Favorite</button></div>
+      <div className="business-stats"><Stat label="Original contract" value={formatAud(project.originalContractValue)} /><Stat label="Claims" value={String(projectClaims.length)} /><Stat label="Variations" value={String(projectVariations.length)} /><Stat label="Contract progress" value={`${progress(project, latestClaim(projectClaims)).toFixed(1)}%`} /></div>
+      <section className="business-panel"><div className="business-tabs">{([['contract', 'Contract works'], ['claims', 'Progress claims'], ['variations', 'Variations'], ['compliance', 'Compliance']] as const).map(([key, label]) => <button className={detailTab === key ? "selected" : ""} key={key} onClick={() => setDetailTab(key)}>{label}</button>)}</div>
+        {detailTab === "compliance" ? <ComplianceDocuments project={project} documents={documents} onAdded={onDocumentsAdded} loadError={documentError} /> : <div className="business-table-wrap">{detailTab === "contract" ? <table className="business-table"><thead><tr><th>Ref</th><th>Description</th><th>When complete</th></tr></thead><tbody>{project.contractLines.map((line) => <tr key={line.id}><td>{line.ref}</td><td>{line.description}</td><td>{formatAud(line.value)}</td></tr>)}</tbody></table> : detailTab === "claims" ? <table className="business-table"><thead><tr><th>Claim</th><th>Period ending</th><th>Status</th><th>Amount inc GST</th><th /></tr></thead><tbody>{projectClaims.map((claim) => <tr key={claim.id}><td>PC-{String(claim.claimNumber).padStart(3, "0")}</td><td>{dateText(claim.periodEnd)}</td><td><span className={`status-pill status-${claim.status}`}>{claim.status}</span></td><td>{formatAud(claimAmount(project, claim, projectVariations))}</td><td><button className="text-link" onClick={() => onClaim(claim)}>View <ArrowRight size={14} /></button></td></tr>)}</tbody></table> : <table className="business-table"><thead><tr><th>Ref</th><th>Description</th><th>Status</th><th>Value</th></tr></thead><tbody>{projectVariations.map((item) => <tr key={item.id}><td>VO-{item.number}</td><td>{item.description}</td><td>{variationStatusLabels[item.status]}</td><td>{formatAud(variationClaimValue(item))}</td></tr>)}</tbody></table>}</div>}
+        {((detailTab === "contract" && !project.contractLines.length) || (detailTab === "claims" && !projectClaims.length) || (detailTab === "variations" && !projectVariations.length)) && <p className="business-empty">No records in this section yet.</p>}
+      </section>
+      {project.active !== false && <div className="business-footer-actions"><button className="outline-button" onClick={() => { savePreference("archived", project.id); setSelected(null); }}>{preferences.archived.includes(project.id) ? "Remove from local archive" : "Archive in this browser"}</button></div>}
+    </div>;
+  }
+  return <div className="content-wrap business-page">
+    <div className="business-heading"><div><div className="business-kicker">WORKSPACE / PROJECT PORTFOLIO</div><h1>Project portfolio</h1><p>Explore contracts, progress claims and variations by project.</p></div><button className="primary-button" onClick={onCreate}>New claim <ArrowRight size={16} /></button></div>
+    <div className="business-stats"><Stat label="Projects" value={String(projects.length)} /><Stat label="Contract value" value={formatAud(projects.reduce((sum, item) => sum + (item.originalContractValue || 0), 0))} /><Stat label="Progress claims" value={String(claims.length)} /><Stat label="Variations" value={String(variations.length)} /></div>
+    <section className="business-panel"><div className="business-tabs">{([['all', 'Projects'], ['favorites', 'Favorites'], ['archived', 'Archive']] as const).map(([key, label]) => <button className={tab === key ? "selected" : ""} key={key} onClick={() => setTab(key)}>{label}</button>)}</div>
+      <div className="business-filter"><input placeholder="Search projects or clients" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
+      <div className="business-project-list">{visible.map((item) => {
+        const related = claims.filter((claim) => claim.projectId === item.id);
+        const percent = progress(item, latestClaim(related));
+        return <article className="business-project" key={item.id}><div className="business-project-icon"><BriefcaseBusiness size={20} /></div><div className="business-project-main"><button className="business-project-title" onClick={() => { setSelected(item.id); setDetailTab("contract"); }}>{item.name}</button><p>{item.packageName || item.contractNumber || "Contract"} · {item.clientName || "Client not set"}</p><div className="business-progress"><span style={{ width: `${percent}%` }} /></div><small>{percent.toFixed(1)}% of original works claimed</small></div><div className="business-project-value"><strong>{formatAud(item.originalContractValue)}</strong><small>{related.length} claims</small></div><button className="business-icon" aria-label={`${preferences.favorites.includes(item.id) ? "Remove favorite" : "Favorite"} ${item.name}`} onClick={() => savePreference("favorites", item.id)}><Star size={18} fill={preferences.favorites.includes(item.id) ? "currentColor" : "none"} /></button><button className="business-icon" aria-label={`Open ${item.name}`} onClick={() => { setSelected(item.id); setDetailTab("contract"); }}><ArrowRight size={18} /></button></article>;
+      })}</div>{!visible.length && <div className="business-empty"><FolderOpen size={24} /><p>No projects in this view.</p></div>}
+    </section>
+    <p className="business-note">Favorites and archive selections are saved in this browser.</p>
+  </div>;
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return <div className="business-stat"><span>{label}</span><strong>{value}</strong></div>;
+}
+
+export function CounterpartyView({ projects }: { projects: ProjectRecord[] }) {
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState("");
+  const groups = useMemo(() => {
+    const result = new Map<string, ProjectRecord[]>();
+    for (const project of projects) {
+      if (!project.clientName?.trim()) continue;
+      const key = project.clientAbn?.trim() || project.clientName.trim().toLowerCase();
+      result.set(key, [...(result.get(key) || []), project]);
+    }
+    return [...result.entries()].sort((a, b) => a[1][0].clientName.localeCompare(b[1][0].clientName));
+  }, [projects]);
+  const active = groups.find(([key]) => key === selected);
+  const filtered = groups.filter(([, items]) => items.some((p) => `${p.clientName} ${p.clientAbn || ""} ${p.clientContact || ""}`.toLowerCase().includes(search.toLowerCase())));
+  return <div className="content-wrap business-page">
+    <div className="business-heading"><div><div className="business-kicker">WORKSPACE / DIRECTORY</div><h1>Counterparties</h1><p>Respondents and contacts from your project register.</p></div></div>
+    <div className="business-stats"><Stat label="Counterparties" value={String(groups.length)} /><Stat label="Linked projects" value={String(groups.reduce((sum, [, items]) => sum + items.length, 0))} /></div>
+    <section className="business-panel"><div className="business-filter"><input placeholder="Search company, ABN or contact" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+      {active ? <div className="compliance-content"><button className="business-back" onClick={() => setSelected("")}><ArrowLeft size={15} /> Directory</button><h2>{active[1][0].clientName}</h2><p className="business-note">ABN {active[1][0].clientAbn || "not recorded"}</p>
+        {active[1].map((p) => <article className="business-project" key={p.id}><div className="business-project-icon"><Building2 size={19} /></div><div className="business-project-main"><strong>{p.name}</strong><p>{p.clientContact || "Contact not recorded"}</p>{p.clientEmail && <p><Mail size={13} /> {p.clientEmail}</p>}{p.clientPhone && <p><Phone size={13} /> {p.clientPhone}</p>}<small>{p.clientAddress || "Address not recorded"}</small></div><strong>{formatAud(p.originalContractValue)}</strong></article>)}
+      </div> : <div>{filtered.map(([key, items]) => <article className="business-project" key={key}><div className="business-project-icon"><Building2 size={19} /></div><div className="business-project-main"><button className="business-project-title" onClick={() => setSelected(key)}>{items[0].clientName}</button><p>{items[0].clientAbn ? `ABN ${items[0].clientAbn}` : "ABN not recorded"}</p></div><div className="business-project-value"><strong>{formatAud(items.reduce((sum, p) => sum + (p.originalContractValue || 0), 0))}</strong><small>{items.length} projects</small></div><button className="business-icon" aria-label={`Open ${items[0].clientName}`} onClick={() => setSelected(key)}><ArrowRight size={17} /></button></article>)}</div>}
+      {!active && !filtered.length && <p className="business-empty">No matching counterparties.</p>}
+    </section>
+  </div>;
+}
+
+export function PaymentsView({ projects, claims }: Pick<Records, "projects" | "claims">) {
+  const [projectId, setProjectId] = useState("");
+  const records = claims.filter((c) => c.status === "assessed" && (!projectId || c.projectId === projectId)).sort((a, b) => (b.paymentDate || b.periodEnd).localeCompare(a.paymentDate || a.periodEnd));
+  const paid = records.reduce((sum, c) => sum + Number(c.amountPaid || 0), 0);
+  const certified = records.reduce((sum, c) => sum + Math.max(0, Number(c.certifiedAmount || 0) - Number(c.previousCertifiedAmount || 0)), 0);
+  return <div className="content-wrap business-page"><div className="business-heading"><div><div className="business-kicker">WORKSPACE / PAYMENTS</div><h1>Payment tracking</h1><p>Track recorded payments against assessed claims, excluding GST.</p></div></div>
+    <div className="business-stats"><Stat label="Assessed claims" value={String(records.length)} /><Stat label="Certified this period" value={formatAud(certified)} /><Stat label="Recorded paid" value={formatAud(paid)} /><Stat label="Balance" value={formatAud(certified - paid)} /></div>
+    <section className="business-panel"><div className="business-report-filters"><label>Project<select value={projectId} onChange={(e) => setProjectId(e.target.value)}><option value="">All projects</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label></div>
+      <div className="business-table-wrap"><table className="business-table"><thead><tr><th>Project</th><th>Claim</th><th>Invoice</th><th>Payment date</th><th>Paid ex GST</th><th>Recorded status</th></tr></thead><tbody>{records.map((c) => <tr key={c.id}><td>{c.projectName}</td><td>PC-{String(c.claimNumber).padStart(3, "0")}</td><td>{c.builderInvoiceNumber || "—"}</td><td>{dateText(c.paymentDate)}</td><td>{formatAud(c.amountPaid || 0)}</td><td>{c.paymentDate ? "Payment recorded" : "Awaiting payment"}</td></tr>)}</tbody></table></div>
+      {!records.length && <p className="business-empty">No assessed claims match this view.</p>}
+    </section>
+  </div>;
+}
+
+type ReportKind = "contracts" | "claims" | "variations" | "compliance" | "retention" | "aging";
+const reportLabels: Record<ReportKind, string> = { contracts: "Contract summary", claims: "Claims", variations: "Variations", compliance: "Compliance", retention: "Retention", aging: "Claim aging" };
+type ReportRow = { projectId: string; project: string; reference: string; description: string; status: string; date: string; value: number };
+function ageDays(date: string) {
+  const value = Date.parse(`${date.slice(0, 10)}T00:00:00Z`);
+  const now = Date.now();
+  return Number.isFinite(value) ? Math.max(0, Math.floor((now - value) / 86400000)) : 0;
+}
+function exportCsv(rows: ReportRow[], kind: ReportKind) {
+  const csvCell = (value: string | number) => {
+    const raw = String(value);
+    const safe = typeof value === "string" && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    return `"${safe.replaceAll('"', '""')}"`;
+  };
+  const csv = [["Project", "Reference", "Description", "Status", "Date", kind === "compliance" ? "Documents" : "Value (AUD)"], ...rows.map((r) => [r.project, r.reference, r.description, r.status, r.date, r.value])].map((row) => row.map(csvCell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a"); link.href = url; link.download = `${kind}-report.csv`; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function ReportsView({ projects, claims, variations, documents, documentError }: Records & { documents: ComplianceDocument[]; documentError: string }) {
+  const [kind, setKind] = useState<ReportKind>("contracts");
+  const [projectId, setProjectId] = useState("");
+  const [status, setStatus] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const allRows = useMemo<ReportRow[]>(() => {
+    if (kind === "contracts") return projects.map((p) => ({ projectId: p.id, project: p.name, reference: p.contractNumber || p.code, description: p.packageName || "Original contract", status: p.active === false ? "Archived" : "Active", date: p.startDate || "", value: p.originalContractValue || 0 }));
+    if (kind === "variations") return variations.map((v) => ({ projectId: v.projectId, project: v.projectName, reference: `VO-${v.number}`, description: v.description, status: variationStatusLabels[v.status], date: v.submittedDate || "", value: variationClaimValue(v) }));
+    if (kind === "compliance") return documents.map((d) => ({ projectId: d.projectId, project: projects.find((p) => p.id === d.projectId)?.name || "Unknown project", reference: d.fileName, description: d.category, status: !d.expiryDate ? "No expiry" : d.expiryDate < new Date().toISOString().slice(0, 10) ? "Expired" : "Current", date: d.expiryDate || "", value: 1 }));
+    return claims.flatMap((c) => {
+      const p = projects.find((item) => item.id === c.projectId);
+      if (!p) return [];
+      const ref = `PC-${String(c.claimNumber).padStart(3, "0")}`;
+      if (kind === "retention") {
+        const calc = calculateClaim(p, c, variations.filter((v) => v.projectId === p.id));
+        const assessed = c.status === "assessed" ? calculateAssessment(p, c) : null;
+        return [{ projectId: c.projectId, project: c.projectName, reference: ref, description: "Net retention to date", status: c.status, date: c.periodEnd || "", value: (assessed?.retentionWithheld ?? calc.retentionWithheld) - (assessed?.retentionReleased ?? calc.retentionReleased) }];
+      }
+      if (kind === "aging" && c.status === "assessed") return [];
+      return [{ projectId: c.projectId, project: c.projectName, reference: ref, description: kind === "aging" ? `${ageDays(c.periodEnd)} days since period end` : "Progress claim", status: c.status, date: c.periodEnd || "", value: claimAmount(p, c, variations.filter((v) => v.projectId === p.id)) }];
+    });
+  }, [kind, projects, claims, variations, documents]);
+  const statuses = [...new Set(allRows.map((r) => r.status))].sort();
+  const rows = allRows.filter((r) => (!projectId || r.projectId === projectId) && (!status || r.status === status) && (!from || (r.date && r.date >= from)) && (!to || (r.date && r.date <= to)));
+  return <div className="content-wrap business-page">
+    <div className="business-heading"><div><div className="business-kicker">WORKSPACE / REPORTING</div><h1>Reports</h1><p>Review contract and claim activity across your projects.</p></div><button className="primary-button" disabled={!rows.length} onClick={() => exportCsv(rows, kind)}><ArrowDownToLine size={16} /> Export CSV</button></div>
+    <section className="business-panel"><div className="business-tabs business-report-tabs">{(Object.keys(reportLabels) as ReportKind[]).map((key) => <button key={key} className={kind === key ? "selected" : ""} onClick={() => { setKind(key); setStatus(""); }}>{reportLabels[key]}</button>)}</div>
+      {kind === "compliance" && documentError && <p className="business-note">{documentError}</p>}
+      <div className="business-report-filters"><label>Project<select value={projectId} onChange={(e) => setProjectId(e.target.value)}><option value="">All projects</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Status<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All statuses</option>{statuses.map((s) => <option key={s}>{s}</option>)}</select></label><label>From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label><label>To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label><button className="text-link" onClick={() => { setProjectId(""); setStatus(""); setFrom(""); setTo(""); }}>Clear filters</button></div>
+      <div className="business-report-summary"><BarChart3 size={19} /><span>{rows.length} records</span><strong>{kind === "compliance" ? `${rows.length} documents` : formatAud(rows.reduce((sum, r) => sum + r.value, 0))}</strong></div>
+      <div className="business-table-wrap"><table className="business-table"><thead><tr><th>Project</th><th>Reference</th><th>Description</th><th>Status</th><th>{kind === "compliance" ? "Expiry" : "Date"}</th><th>{kind === "compliance" ? "Documents" : "Value"}</th></tr></thead><tbody>{rows.map((r, i) => <tr key={`${r.reference}-${i}`}><td>{r.project}</td><td>{r.reference}</td><td>{r.description}</td><td>{r.status}</td><td>{dateText(r.date)}</td><td>{kind === "compliance" ? r.value : formatAud(r.value)}</td></tr>)}</tbody></table></div>
+      {!rows.length && <p className="business-empty">No records match these filters.</p>}
+    </section>
+    <p className="business-note">Retention values are cumulative per claim. Summing multiple claims may count the same retained balance more than once. Aging uses the claim period end date.</p>
+  </div>;
+}

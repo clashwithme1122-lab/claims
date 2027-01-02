@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
+  BarChart3, LayoutGrid, Building2, Wallet,
   Activity, ArrowRight, Bell, BriefcaseBusiness,
   Check, ChevronDown, CircleHelp, ClipboardCheck, FileText, FolderKanban,
   KeyRound, LockKeyhole, Mail, MoreHorizontal, Plus, Search, Settings,
@@ -31,17 +32,21 @@ type ManagedUser = {
   createdAt?: Timestamp | string | null;
 };
 
-type Section = "overview" | "people" | "projects" | "claims" | "variations" | "documents" | "settings";
+type Section = "overview" | "people" | "projects" | "portfolio" | "claims" | "variations" | "documents" | "reports" | "directory" | "payments" | "settings";
 
 const phaseNav = [
   { id: "overview" as const, label: "Overview", icon: Activity },
   { id: "people" as const, label: "People & access", icon: Users },
 ];
 const nextNav = [
+  { id: "portfolio" as const, label: "Project portfolio", icon: LayoutGrid },
   { id: "projects" as const, label: "Projects", icon: FolderKanban },
   { id: "claims" as const, label: "Progress claims", icon: ClipboardCheck },
   { id: "variations" as const, label: "Variations", icon: SlidersHorizontal },
   { id: "documents" as const, label: "Documents", icon: FileText },
+  { id: "reports" as const, label: "Reports", icon: BarChart3 },
+  { id: "directory" as const, label: "Counterparties", icon: Building2 },
+  { id: "payments" as const, label: "Payments", icon: Wallet },
 ];
 
 function friendlyError(error: unknown) {
@@ -119,6 +124,10 @@ export function App() {
         {section === "people" && session.role !== "admin" && <Overview session={session} onPeople={() => setSection("overview")} onCreate={openCreate} />}
         {section === "projects" && <ProjectsPage session={session} openCreate={createIntent?.section === "projects" ? createIntent.nonce : 0} onCreateHandled={() => setCreateIntent(null)} />}
         {section === "claims" && <ClaimsPage session={session} openCreate={createIntent?.section === "claims" ? createIntent.nonce : 0} onCreateHandled={() => setCreateIntent(null)} />}
+        {section === "portfolio" && <ClaimsPage session={session} view="portfolio" />}
+        {section === "reports" && <ClaimsPage session={session} view="reports" />}
+        {section === "directory" && <ClaimsPage session={session} view="directory" />}
+        {section === "payments" && <ClaimsPage session={session} view="payments" />}
         {section === "variations" && <VariationsPage session={session} openCreate={createIntent?.section === "variations" ? createIntent.nonce : 0} onCreateHandled={() => setCreateIntent(null)} />}
         {section === "documents" && <DocumentsPage session={session} />}
         {section === "settings" && session.role === "admin" && <SettingsPage />}
@@ -134,7 +143,7 @@ function NavItem({ label, icon: Icon, active, disabled, sub, onClick }: { id: st
 }
 
 function sectionTitle(section: Section) {
-  return ({ overview: "Overview", people: "People & access", projects: "Projects", claims: "Progress claims", variations: "Variations", documents: "Documents", settings: "Settings" })[section];
+  return ({ overview: "Overview", people: "People & access", projects: "Projects", portfolio: "Project portfolio", claims: "Progress claims", variations: "Variations", documents: "Documents", reports: "Reports", directory: "Counterparties", payments: "Payments", settings: "Settings" })[section];
 }
 
 function Overview({ session, onPeople, onCreate }: { session: { user: { uid: string }; role: AppRole; displayName: string }; onPeople: () => void; onCreate: (target: "projects" | "claims" | "variations") => void }) {
