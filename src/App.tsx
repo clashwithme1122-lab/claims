@@ -109,7 +109,7 @@ export function App() {
     <div className="app-frame reference-shell">
       <header className={`reference-header ${menuOpen ? "reference-menu-open" : ""}`}>
         <div className="reference-header-inner">
-          <button className="reference-mark" aria-label="My projects" onClick={goPortfolio}><svg width="38" height="32" viewBox="0 0 38 32" aria-hidden="true"><path fill="currentColor" d="M1 1l18 15L1 31v-9l8-6-8-6zm16 0l20 15-20 15v-9l9-6-9-6z" /></svg></button>
+          <button className="reference-mark" aria-label="My projects" onClick={goPortfolio}><img src="/precise-way-logo.png" alt="Precise Way Engineering" /></button>
           <nav className="reference-nav" aria-label="Main navigation">
             {([{ id: "portfolio", label: "My projects", icon: House }, { id: "claims", label: "Claims", icon: CircleCheck }, { id: "todos", label: "To-do’s", icon: ClipboardCheck }, { id: "reports", label: "Reports", icon: BarChart3 }, { id: "directory", label: "Counterparties", icon: ContactRound }, { id: "payments", label: "Payments", icon: DollarSign }] as const).map(({ id, label, icon: Icon }) =>
               <button key={id} className={section === id ? "current" : ""} title={label} aria-label={label} onClick={() => { if (id === "portfolio") goPortfolio(); else { setSection(id); setMenuOpen(false); } }}><Icon size={21} strokeWidth={2.2} /></button>)}
