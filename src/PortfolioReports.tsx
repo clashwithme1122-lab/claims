@@ -5,7 +5,7 @@ import { ArrowDownToLine, ArrowLeft, ArrowRight, BarChart3, BriefcaseBusiness, F
 import { calculateAssessment, calculateClaim, formatAud, variationClaimValue, variationStatusLabels, type ClaimRecord, type ProjectRecord, type VariationRecord } from "./claim-model";
 
 type Records = { projects: ProjectRecord[]; claims: ClaimRecord[]; variations: VariationRecord[] };
-type PortfolioProps = Records & { documents: ComplianceDocument[]; onDocumentsAdded: () => Promise<void>; documentError: string; onClaim: (claim: ClaimRecord) => void; onCreate: () => void; preferenceKey: string };
+type PortfolioProps = Records & { documents: ComplianceDocument[]; onDocumentsAdded: () => Promise<void>; documentError: string; onClaim: (claim: ClaimRecord) => void; onCreate: () => void; onProjectChange?: (project: ProjectRecord | null) => void; preferenceKey: string };
 type Preferences = { favorites: string[]; archived: string[] };
 const emptyPreferences: Preferences = { favorites: [], archived: [] };
 function readPreferences(key: string): Preferences {
@@ -31,12 +31,14 @@ function dateText(value?: string) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 }
 
-export function PortfolioView({ projects, claims, variations, documents, onDocumentsAdded, documentError, onClaim, onCreate, preferenceKey }: PortfolioProps) {
+export function PortfolioView({ projects, claims, variations, documents, onDocumentsAdded, documentError, onClaim, onCreate, onProjectChange, preferenceKey }: PortfolioProps) {
   const [preferences, setPreferences] = useState(() => readPreferences(preferenceKey));
   const [tab, setTab] = useState<"all" | "favorites" | "archived">("all");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<"contract" | "claims" | "variations" | "compliance">("contract");
+  const openProject = (item: ProjectRecord) => { setSelected(item.id); setDetailTab("contract"); onProjectChange?.(item); };
+  const closeProject = () => { setSelected(null); onProjectChange?.(null); };
   const savePreference = (kind: keyof Preferences, id: string) => {
     const next = { ...preferences, [kind]: preferences[kind].includes(id) ? preferences[kind].filter((item) => item !== id) : [...preferences[kind], id] };
     setPreferences(next);
@@ -51,25 +53,25 @@ export function PortfolioView({ projects, claims, variations, documents, onDocum
     const projectClaims = claims.filter((item) => item.projectId === project.id).sort((a, b) => b.claimNumber - a.claimNumber);
     const projectVariations = variations.filter((item) => item.projectId === project.id);
     return <div className="content-wrap business-page">
-      <button className="business-back" onClick={() => setSelected(null)}><ArrowLeft size={16} /> All projects</button>
+      <button className="business-back" onClick={closeProject}><ArrowLeft size={16} /> All projects</button>
       <div className="business-heading"><div><div className="business-kicker">PROJECT / {project.code || project.contractNumber || "REGISTER"}</div><h1>{project.name}</h1><p>{project.packageName || "Contract details"} · {project.clientName || "Client not set"}</p></div><button className="outline-button" onClick={() => savePreference("favorites", project.id)}><Star size={16} fill={preferences.favorites.includes(project.id) ? "currentColor" : "none"} /> Favorite</button></div>
       <div className="business-stats"><Stat label="Original contract" value={formatAud(project.originalContractValue)} /><Stat label="Claims" value={String(projectClaims.length)} /><Stat label="Variations" value={String(projectVariations.length)} /><Stat label="Contract progress" value={`${progress(project, latestClaim(projectClaims)).toFixed(1)}%`} /></div>
       <section className="business-panel"><div className="business-tabs">{([['contract', 'Contract works'], ['claims', 'Progress claims'], ['variations', 'Variations'], ['compliance', 'Compliance']] as const).map(([key, label]) => <button className={detailTab === key ? "selected" : ""} key={key} onClick={() => setDetailTab(key)}>{label}</button>)}</div>
         {detailTab === "compliance" ? <ComplianceDocuments project={project} documents={documents} onAdded={onDocumentsAdded} loadError={documentError} /> : <div className="business-table-wrap">{detailTab === "contract" ? <table className="business-table"><thead><tr><th>Ref</th><th>Description</th><th>When complete</th></tr></thead><tbody>{project.contractLines.map((line) => <tr key={line.id}><td>{line.ref}</td><td>{line.description}</td><td>{formatAud(line.value)}</td></tr>)}</tbody></table> : detailTab === "claims" ? <table className="business-table"><thead><tr><th>Claim</th><th>Period ending</th><th>Status</th><th>Amount inc GST</th><th /></tr></thead><tbody>{projectClaims.map((claim) => <tr key={claim.id}><td>PC-{String(claim.claimNumber).padStart(3, "0")}</td><td>{dateText(claim.periodEnd)}</td><td><span className={`status-pill status-${claim.status}`}>{claim.status}</span></td><td>{formatAud(claimAmount(project, claim, projectVariations))}</td><td><button className="text-link" onClick={() => onClaim(claim)}>View <ArrowRight size={14} /></button></td></tr>)}</tbody></table> : <table className="business-table"><thead><tr><th>Ref</th><th>Description</th><th>Status</th><th>Value</th></tr></thead><tbody>{projectVariations.map((item) => <tr key={item.id}><td>VO-{item.number}</td><td>{item.description}</td><td>{variationStatusLabels[item.status]}</td><td>{formatAud(variationClaimValue(item))}</td></tr>)}</tbody></table>}</div>}
         {((detailTab === "contract" && !project.contractLines.length) || (detailTab === "claims" && !projectClaims.length) || (detailTab === "variations" && !projectVariations.length)) && <p className="business-empty">No records in this section yet.</p>}
       </section>
-      {project.active !== false && <div className="business-footer-actions"><button className="outline-button" onClick={() => { savePreference("archived", project.id); setSelected(null); }}>{preferences.archived.includes(project.id) ? "Remove from local archive" : "Archive in this browser"}</button></div>}
+      {project.active !== false && <div className="business-footer-actions"><button className="outline-button" onClick={() => { savePreference("archived", project.id); closeProject(); }}>{preferences.archived.includes(project.id) ? "Remove from local archive" : "Archive in this browser"}</button></div>}
     </div>;
   }
   return <div className="content-wrap business-page">
-    <div className="business-heading"><div><div className="business-kicker">WORKSPACE / PROJECT PORTFOLIO</div><h1>Project portfolio</h1><p>Explore contracts, progress claims and variations by project.</p></div><button className="primary-button" onClick={onCreate}>New claim <ArrowRight size={16} /></button></div>
+    <div className="business-heading"><div><h1>My Projects</h1></div><button className="primary-button" onClick={onCreate}>New claim <ArrowRight size={16} /></button></div>
     <div className="business-stats"><Stat label="Projects" value={String(projects.length)} /><Stat label="Contract value" value={formatAud(projects.reduce((sum, item) => sum + (item.originalContractValue || 0), 0))} /><Stat label="Progress claims" value={String(claims.length)} /><Stat label="Variations" value={String(variations.length)} /></div>
     <section className="business-panel"><div className="business-tabs">{([['all', 'Projects'], ['favorites', 'Favorites'], ['archived', 'Archive']] as const).map(([key, label]) => <button className={tab === key ? "selected" : ""} key={key} onClick={() => setTab(key)}>{label}</button>)}</div>
       <div className="business-filter"><input placeholder="Search projects or clients" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
       <div className="business-project-list">{visible.map((item) => {
         const related = claims.filter((claim) => claim.projectId === item.id);
         const percent = progress(item, latestClaim(related));
-        return <article className="business-project" key={item.id}><div className="business-project-icon"><BriefcaseBusiness size={20} /></div><div className="business-project-main"><button className="business-project-title" onClick={() => { setSelected(item.id); setDetailTab("contract"); }}>{item.name}</button><p>{item.packageName || item.contractNumber || "Contract"} · {item.clientName || "Client not set"}</p><div className="business-progress"><span style={{ width: `${percent}%` }} /></div><small>{percent.toFixed(1)}% of original works claimed</small></div><div className="business-project-value"><strong>{formatAud(item.originalContractValue)}</strong><small>{related.length} claims</small></div><button className="business-icon" aria-label={`${preferences.favorites.includes(item.id) ? "Remove favorite" : "Favorite"} ${item.name}`} onClick={() => savePreference("favorites", item.id)}><Star size={18} fill={preferences.favorites.includes(item.id) ? "currentColor" : "none"} /></button><button className="business-icon" aria-label={`Open ${item.name}`} onClick={() => { setSelected(item.id); setDetailTab("contract"); }}><ArrowRight size={18} /></button></article>;
+        return <article className="business-project" key={item.id}><div className="business-project-icon"><BriefcaseBusiness size={20} /></div><div className="business-project-main"><button className="business-project-title" onClick={() => openProject(item)}>{item.name}</button><p>{item.packageName || item.contractNumber || "Contract"} · {item.clientName || "Client not set"}</p><div className="business-progress"><span style={{ width: `${percent}%` }} /></div><small>{percent.toFixed(1)}% of original works claimed</small></div><div className="business-project-value"><strong>{formatAud(item.originalContractValue)}</strong><small>{related.length} claims</small></div><button className="business-icon" aria-label={`${preferences.favorites.includes(item.id) ? "Remove favorite" : "Favorite"} ${item.name}`} onClick={() => savePreference("favorites", item.id)}><Star size={18} fill={preferences.favorites.includes(item.id) ? "currentColor" : "none"} /></button><button className="business-icon" aria-label={`Open ${item.name}`} onClick={() => openProject(item)}><ArrowRight size={18} /></button></article>;
       })}</div>{!visible.length && <div className="business-empty"><FolderOpen size={24} /><p>No projects in this view.</p></div>}
     </section>
     <p className="business-note">Favorites and archive selections are saved in this browser.</p>

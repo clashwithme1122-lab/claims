@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
-  BarChart3, LayoutGrid, Building2, Wallet,
-  Activity, ArrowRight, Bell, BriefcaseBusiness,
+  BarChart3, LayoutGrid, Building2, Wallet, House, CircleCheck, ContactRound, DollarSign, Info,
+  Activity, ArrowRight, BriefcaseBusiness,
   Check, ChevronDown, CircleHelp, ClipboardCheck, FileText, FolderKanban,
   KeyRound, LockKeyhole, Mail, MoreHorizontal, Plus, Search, Settings,
-  ShieldCheck, SlidersHorizontal, UserRound, UserRoundPlus, Users, X,
+  ShieldCheck, SlidersHorizontal, UserRound, Users, X,
 } from "lucide-react";
 import {
   createUserWithEmailAndPassword,
@@ -89,7 +89,13 @@ function todayLabel() {
 
 export function App() {
   const { loading, session, error: sessionError } = useAuth();
-  const [section, setSection] = useState<Section>("overview");
+  const [section, setSection] = useState<Section>("portfolio");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [projectCrumb, setProjectCrumb] = useState<ProjectRecord | null>(null);
+  const [portfolioKey, setPortfolioKey] = useState(0);
+  useEffect(() => { if (section !== "portfolio") setProjectCrumb(null); }, [section]);
+  const goPortfolio = () => { setSection("portfolio"); setProjectCrumb(null); setPortfolioKey((key) => key + 1); setMenuOpen(false); };
   const [createIntent, setCreateIntent] = useState<{ section: "projects" | "claims" | "variations"; nonce: number } | null>(null);
   const [createNonce, setCreateNonce] = useState(0);
   const openCreate = (target: "projects" | "claims" | "variations") => { const nonce = createNonce + 1; setCreateNonce(nonce); setCreateIntent({ section: target, nonce }); setSection(target); };
@@ -98,33 +104,37 @@ export function App() {
   if (!session) return <AuthScreen initialMessage={sessionError} />;
 
   return (
-    <div className="app-frame">
-      <aside className="sidebar">
-        <div className="brand-lockup"><img className="brand-logo" src="/precise-way-logo.png" alt="Precise Way Engineering" /></div>
-        <div className="workspace-switch"><div className="workspace-icon"><BriefcaseBusiness size={15} /></div><div className="workspace-copy"><span>Workspace</span><strong>Progress claims</strong></div><ChevronDown size={15} className="muted-icon" /></div>
-        <div className="nav-caption">WORKSPACE</div>
-        <nav className="main-nav" aria-label="Main navigation">
-          {phaseNav.map((item) => <NavItem key={item.id} {...item} active={section === item.id} onClick={() => setSection(item.id)} />)}
-          {session.role === "admin" && <NavItem id="people" label="User management" icon={UserRoundPlus} active={section === "people"} onClick={() => setSection("people")} sub />}
-        </nav>
-        <div className="nav-caption upcoming-caption">CLAIMS</div>
-        <nav className="main-nav" aria-label="Claim navigation">
-          {nextNav.map((item) => <NavItem key={item.id} {...item} active={section === item.id} onClick={() => setSection(item.id)} />)}
-        </nav>
-        <div className="sidebar-spacer" />
-        {session.role === "admin" && <NavItem id="settings" label="Settings" icon={Settings} active={section === "settings"} onClick={() => setSection("settings")} />}
-        <div className="sidebar-help"><CircleHelp size={17} /><div><strong>Need a hand?</strong><span>Workspace setup guide</span></div><ArrowRight size={15} /></div>
-        <div className="profile-row"><div className="avatar avatar-small">{initials(session.displayName)}</div><div className="profile-copy"><strong>{session.displayName}</strong><span>{session.role === "admin" ? "Administrator" : "Team member"}</span></div><button className="icon-button profile-menu" title="Sign out" onClick={() => signOutNow()}><MoreHorizontal size={19} /></button></div>
-      </aside>
-
+    <div className="app-frame reference-shell">
+      <header className={`reference-header ${menuOpen ? "reference-menu-open" : ""}`}>
+        <div className="reference-header-inner">
+          <button className="reference-mark" aria-label="My projects" onClick={goPortfolio}><svg width="38" height="32" viewBox="0 0 38 32" aria-hidden="true"><path fill="currentColor" d="M1 1l18 15L1 31v-9l8-6-8-6zm16 0l20 15-20 15v-9l9-6-9-6z" /></svg></button>
+          <nav className="reference-nav" aria-label="Main navigation">
+            {([{ id: "portfolio", label: "My projects", icon: House }, { id: "claims", label: "Claims", icon: CircleCheck }, { id: "reports", label: "Reports", icon: BarChart3 }, { id: "directory", label: "Counterparties", icon: ContactRound }, { id: "payments", label: "Payments", icon: DollarSign }] as const).map(({ id, label, icon: Icon }) =>
+              <button key={id} className={section === id ? "current" : ""} title={label} aria-label={label} onClick={() => { if (id === "portfolio") goPortfolio(); else { setSection(id); setMenuOpen(false); } }}><Icon size={21} strokeWidth={2.2} /></button>)}
+          </nav>
+          <div className="reference-header-spacer" />
+          <button className="reference-header-icon" title="Help" aria-label="Help" onClick={() => setHelpOpen(true)}><CircleHelp size={20} /></button>
+          <button className="reference-header-icon" title="Workspace information" aria-label="Workspace information" onClick={() => setHelpOpen(true)}><Info size={20} /></button>
+          {session.role === "admin" && <button className="reference-header-icon" title="Settings" aria-label="Settings" onClick={() => { setSection("settings"); setMenuOpen(false); }}><Settings size={20} /></button>}
+          <div className="reference-account">
+            <button className="reference-account-button" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><span className="reference-avatar">{initials(session.displayName)}</span><strong>Hello, {session.displayName.split(" ")[0]}</strong><ChevronDown size={17} /></button>
+            {menuOpen && <div className="reference-menu">
+              {[...phaseNav, ...nextNav].filter((item) => item.id !== "people" || session.role === "admin").map((item) => <NavItem key={item.id} {...item} active={section === item.id} onClick={() => { setSection(item.id); setMenuOpen(false); }} />)}
+              {session.role === "admin" && <NavItem id="settings" label="Settings" icon={Settings} active={section === "settings"} onClick={() => { setSection("settings"); setMenuOpen(false); }} />}
+              <button className="reference-signout" onClick={() => void signOutNow()}>Sign out</button>
+            </div>}
+          </div>
+        </div>
+      </header>
+      <div className="reference-crumb"><div><button onClick={goPortfolio}>My Projects</button>{section === "portfolio" ? projectCrumb && <><span>›</span><button onClick={goPortfolio}>{projectCrumb.name}</button><span>›</span><strong>{projectCrumb.packageName || "Contract"}</strong></> : <><span>›</span><strong>{sectionTitle(section)}</strong></>}</div></div>
       <main className="main-area">
-        <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <strong>{sectionTitle(section)}</strong></div><div className="top-actions"><div className="phase-chip"><span className="status-dot" /> Claims workspace</div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button><div className="top-avatar avatar">{initials(session.displayName)}</div></div></header>
+        {helpOpen && <div className="business-modal-backdrop"><section className="business-modal"><div className="compliance-heading"><strong>Workspace help</strong><button className="business-icon" onClick={() => setHelpOpen(false)} aria-label="Close help"><X size={17} /></button></div><p>Open My Projects to browse contracts and claims. Use the top navigation for reports, counterparties and payments. The account menu contains the project and variation registers.</p></section></div>}
         {section === "overview" && <Overview session={session} onPeople={() => setSection("people")} onCreate={openCreate} />}
         {section === "people" && session.role === "admin" && <PeoplePage session={session} />}
         {section === "people" && session.role !== "admin" && <Overview session={session} onPeople={() => setSection("overview")} onCreate={openCreate} />}
         {section === "projects" && <ProjectsPage session={session} openCreate={createIntent?.section === "projects" ? createIntent.nonce : 0} onCreateHandled={() => setCreateIntent(null)} />}
         {section === "claims" && <ClaimsPage session={session} openCreate={createIntent?.section === "claims" ? createIntent.nonce : 0} onCreateHandled={() => setCreateIntent(null)} />}
-        {section === "portfolio" && <ClaimsPage session={session} view="portfolio" />}
+        {section === "portfolio" && <ClaimsPage key={portfolioKey} session={session} view="portfolio" onProjectChange={setProjectCrumb} />}
         {section === "reports" && <ClaimsPage session={session} view="reports" />}
         {section === "directory" && <ClaimsPage session={session} view="directory" />}
         {section === "payments" && <ClaimsPage session={session} view="payments" />}
